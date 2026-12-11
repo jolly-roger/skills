@@ -151,6 +151,24 @@ class UninstallTests(unittest.TestCase):
             (src_skills / "dummy").mkdir(parents=True)
             (src_skills / "dummy" / "SKILL.md").write_text("data", encoding="utf-8")
             shutil.copytree(TOOLS_DIR, Path(fake_repo) / "tools")
+            rules_dir = Path(fake_repo) / "rules"
+            (rules_dir / "skills").mkdir(parents=True)
+            (rules_dir / "standalone").mkdir(parents=True)
+            (rules_dir / "catalog.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "skills": [{
+                        "id": "dummy",
+                        "label": "Dummy",
+                        "category": "workflow",
+                        "description": "Dummy skill",
+                        "requires": [],
+                        "rule_file": None,
+                    }],
+                    "standalone_rules": [],
+                }),
+                encoding="utf-8",
+            )
 
             installer = Path(fake_repo) / "tools" / "install.py"
             uninstaller = Path(fake_repo) / "tools" / "uninstall.py"
@@ -355,6 +373,24 @@ class UninstallTests(unittest.TestCase):
             )
 
             shutil.copytree(TOOLS_DIR, Path(fake_repo) / "tools")
+            rules_dir = Path(fake_repo) / "rules"
+            (rules_dir / "skills").mkdir(parents=True)
+            (rules_dir / "standalone").mkdir(parents=True)
+            (rules_dir / "catalog.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "skills": [{
+                        "id": "dummy",
+                        "label": "Dummy",
+                        "category": "workflow",
+                        "description": "Dummy skill",
+                        "requires": [],
+                        "rule_file": None,
+                    }],
+                    "standalone_rules": [],
+                }),
+                encoding="utf-8",
+            )
             uninstaller = Path(fake_repo) / "tools" / "uninstall.py"
 
             res = subprocess.run([sys.executable, str(uninstaller), "--workspace", fake_repo, "--yes"], capture_output=True, text=True, check=True)

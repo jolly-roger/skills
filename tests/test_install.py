@@ -19,6 +19,31 @@ INSTALLER = TOOLS_DIR / "install.py"
 REPOSITORY_ROOT = TOOLS_DIR.parent
 
 
+def _write_minimal_catalog(repo_path: Path, skill_id: str) -> None:
+    rules_dir = repo_path / "rules"
+    (rules_dir / "skills").mkdir(parents=True, exist_ok=True)
+    (rules_dir / "standalone").mkdir(parents=True, exist_ok=True)
+    (rules_dir / "catalog.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "skills": [
+                    {
+                        "id": skill_id,
+                        "label": skill_id.title(),
+                        "category": "workflow",
+                        "description": f"{skill_id} skill",
+                        "requires": [],
+                        "rule_file": None,
+                    }
+                ],
+                "standalone_rules": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 class InstallerTests(unittest.TestCase):
     def test_install_copies_skills_and_creates_canonical_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -173,24 +198,24 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(installed, target.read_text(encoding="utf-8"))
             self.assertIn("Already up to date", second.stdout)
 
-    def test_migrate_legacy_workspace(self):
+    def test_legacy_workspace_requires_uninstall_first(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             target = workspace / "AGENTS.md"
-            target.write_text(
-                f"# My project\n\n{LEGACY_IDENTITY.begin_marker}\nOld rules\n{LEGACY_IDENTITY.end_marker}\n",
-                encoding="utf-8",
+            legacy_agents = (
+                f"# My project\n\n{LEGACY_IDENTITY.begin_marker}\nOld rules\n{LEGACY_IDENTITY.end_marker}\n"
             )
-            # Create a legacy manifest
+            target.write_text(legacy_agents, encoding="utf-8")
             agents_dir = workspace / ".agents"
             agents_dir.mkdir()
             skills_dir = agents_dir / "skills"
             skills_dir.mkdir()
 
-            # Install review skill manually under legacy manifest
             review_dir = skills_dir / "review"
             shutil.copytree(REPOSITORY_ROOT / "skills" / "review", review_dir)
 
+            from common.skill_files import inspect_target_skill
+            snap = inspect_target_skill(review_dir)
             legacy_manifest_file = workspace / LEGACY_IDENTITY.manifest_relative_path
             legacy_data = {
                 "format": LEGACY_IDENTITY.manifest_format,
@@ -198,33 +223,23 @@ class InstallerTests(unittest.TestCase):
                 "skills": {
                     "review": {
                         "target": "skills/review",
-                        "entries": [
-                            {"path": "SKILL.md", "type": "file", "sha256": "dummy"}
-                        ]
+                        "entries": [e.to_dict() for e in snap.entries],
                     }
-                }
+                },
             }
-            # calculate actual hash for valid test
-            from common.skill_files import inspect_target_skill
-            snap = inspect_target_skill(review_dir)
-            legacy_data["skills"]["review"]["entries"] = [e.to_dict() for e in snap.entries]
-            legacy_manifest_file.write_text(json.dumps(legacy_data), encoding="utf-8")
+            legacy_manifest_raw = json.dumps(legacy_data)
+            legacy_manifest_file.write_text(legacy_manifest_raw, encoding="utf-8")
 
-            # Run installer to migrate
             command = [sys.executable, str(INSTALLER), "--workspace", str(workspace), "--yes"]
-            res = subprocess.run(command, capture_output=True, text=True, check=True)
-            self.assertIn("Installed skills", res.stdout)
+            res = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("uninstall", res.stderr.lower())
 
-            # Check legacy manifest removed, canonical created
-            self.assertFalse(legacy_manifest_file.exists())
-            canonical_manifest_file = workspace / CANONICAL_IDENTITY.manifest_relative_path
-            self.assertTrue(canonical_manifest_file.exists())
-
-            # Check markers migrated
-            content = target.read_text(encoding="utf-8")
-            self.assertIn(CANONICAL_IDENTITY.begin_marker, content)
-            self.assertNotIn(LEGACY_IDENTITY.begin_marker, content)
-            self.assertIn("# My project", content)
+            # Legacy files must remain untouched
+            self.assertTrue(legacy_manifest_file.exists())
+            self.assertEqual(legacy_manifest_file.read_text(encoding="utf-8"), legacy_manifest_raw)
+            self.assertFalse((workspace / CANONICAL_IDENTITY.manifest_relative_path).exists())
+            self.assertEqual(target.read_text(encoding="utf-8"), legacy_agents)
 
     def test_update_exact_managed_copy_when_source_changes(self):
         with tempfile.TemporaryDirectory() as fake_repo:
@@ -234,6 +249,8 @@ class InstallerTests(unittest.TestCase):
             (test_skill / "SKILL.md").write_text("version 1", encoding="utf-8")
             (Path(fake_repo) / "AGENTS.md").write_text("Shared rules", encoding="utf-8")
             shutil.copytree(TOOLS_DIR, Path(fake_repo) / "tools")
+            _write_minimal_catalog(Path(fake_repo), "dummy")
+            _write_minimal_catalog(Path(fake_repo), "test-skill")
 
             installer_script = Path(fake_repo) / "tools" / "install.py"
 
@@ -273,7 +290,7 @@ class InstallerTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("unmanaged skill directory", res.stderr)
 
-    def test_replace_proven_current_checkout_legacy_link(self):
+    def test_proven_current_checkout_legacy_link_requires_uninstall_first(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace_dir = Path(directory).resolve()
             legacy_link = workspace_dir / ".agents" / "skills" / "review"
@@ -282,11 +299,10 @@ class InstallerTests(unittest.TestCase):
             legacy_link.symlink_to(os.path.relpath(target, legacy_link.parent))
 
             cmd = [sys.executable, str(INSTALLER), "--workspace", str(workspace_dir), "--yes"]
-            res = subprocess.run(cmd, check=True, capture_output=True, text=True)
-            self.assertIn("Installed skills", res.stdout)
-
-            self.assertTrue(legacy_link.is_dir())
-            self.assertFalse(legacy_link.is_symlink())
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("uninstall", res.stderr.lower())
+            self.assertTrue(legacy_link.is_symlink())
 
     def test_dry_run_makes_no_changes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -302,6 +318,7 @@ class InstallerTests(unittest.TestCase):
             (src_skills / "dummy").mkdir(parents=True)
             (src_skills / "dummy" / "SKILL.md").write_text("data", encoding="utf-8")
             shutil.copytree(TOOLS_DIR, Path(fake_repo) / "tools")
+            _write_minimal_catalog(Path(fake_repo), "dummy")
 
             cmd = [sys.executable, str(Path(fake_repo) / "tools" / "install.py"), "--workspace", fake_repo, "--yes"]
             res = subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -309,7 +326,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual((Path(fake_repo) / "AGENTS.md").read_text(encoding="utf-8"), "Authoritative rules")
             self.assertTrue((Path(fake_repo) / ".agents" / "skills" / "dummy").is_dir())
 
-    def test_legacy_self_installation_preserves_authoritative_agents_md_and_migrates_manifest(self):
+    def test_legacy_self_installation_requires_uninstall_first(self):
         with tempfile.TemporaryDirectory() as fake_repo:
             repo_path = Path(fake_repo)
             authoritative_agents = "# Authoritative rules for this repo\n\n- Rule 1\n- Rule 2\n"
@@ -319,8 +336,8 @@ class InstallerTests(unittest.TestCase):
             (src_skills / "dummy").mkdir(parents=True)
             (src_skills / "dummy" / "SKILL.md").write_text("dummy skill v1", encoding="utf-8")
             shutil.copytree(TOOLS_DIR, repo_path / "tools")
+            _write_minimal_catalog(repo_path, "dummy")
 
-            # Seed pre-existing copied skill and legacy manifest
             target_skills = repo_path / ".agents" / "skills"
             (target_skills / "dummy").mkdir(parents=True)
             (target_skills / "dummy" / "SKILL.md").write_text("dummy skill v1", encoding="utf-8")
@@ -344,35 +361,21 @@ class InstallerTests(unittest.TestCase):
 
             installer_script = repo_path / "tools" / "install.py"
             cmd = [sys.executable, str(installer_script), "--workspace", str(repo_path), "--yes"]
-            res = subprocess.run(cmd, check=True, capture_output=True, text=True)
-            self.assertIn("Installed skills", res.stdout)
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("uninstall", res.stderr.lower())
+            self.assertTrue(legacy_manifest_file.exists())
+            self.assertFalse((repo_path / CANONICAL_IDENTITY.manifest_relative_path).exists())
 
-            # Authoritative AGENTS.md must NOT have managed block or be changed
-            self.assertEqual((repo_path / "AGENTS.md").read_text(encoding="utf-8"), authoritative_agents)
-            self.assertNotIn(CANONICAL_IDENTITY.begin_marker, (repo_path / "AGENTS.md").read_text(encoding="utf-8"))
-
-            # Legacy manifest removed, canonical manifest created with ownership preserved
-            self.assertFalse(legacy_manifest_file.exists())
-            canonical_manifest_file = repo_path / CANONICAL_IDENTITY.manifest_relative_path
-            self.assertTrue(canonical_manifest_file.exists())
-            manifest = parse_manifest(canonical_manifest_file.read_text(encoding="utf-8"))
-            self.assertEqual(manifest.format, CANONICAL_IDENTITY.manifest_format)
-            self.assertIn("dummy", manifest.skills)
-            self.assertEqual(manifest.skills["dummy"].entries, snap.entries)
-
-    def test_stale_migration_plan_aborts_if_markers_change_after_preview(self):
+    def test_stale_install_plan_aborts_if_agents_modified_after_preview(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             target = workspace / "AGENTS.md"
-            target.write_text(
-                f"# Project\n\n{LEGACY_IDENTITY.begin_marker}\nOld\n{LEGACY_IDENTITY.end_marker}\n",
-                encoding="utf-8",
-            )
+            target.write_text("# Project\n\nInitial rule.\n", encoding="utf-8")
             from install import create_install_plan, apply_install_plan
             plan = create_install_plan(REPOSITORY_ROOT, workspace)
 
-            # Change markers after plan preview
-            target.write_text("# Project\n\n# All custom now\n", encoding="utf-8")
+            target.write_text("# Project\n\nChanged after preview.\n", encoding="utf-8")
 
             with self.assertRaises(ValueError) as ctx:
                 apply_install_plan(plan, REPOSITORY_ROOT)
@@ -392,7 +395,7 @@ class InstallerTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("both canonical", res.stderr)
 
-    def test_migrate_partial_workspace_legacy_markers_canonical_manifest(self):
+    def test_partial_workspace_legacy_markers_canonical_v1_manifest_requires_uninstall_first(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             target = workspace / "AGENTS.md"
@@ -426,32 +429,17 @@ class InstallerTests(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(INSTALLER), "--workspace", str(workspace), "--yes"]
-            res = subprocess.run(cmd, check=True, capture_output=True, text=True)
-            self.assertIn("Installed skills", res.stdout)
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("uninstall", res.stderr.lower())
 
-            # Markers migrated to canonical
-            agents_text = target.read_text(encoding="utf-8")
-            self.assertIn(CANONICAL_IDENTITY.begin_marker, agents_text)
-            self.assertNotIn(LEGACY_IDENTITY.begin_marker, agents_text)
-            self.assertIn("# Project heading\n\nPreserve this rule.", agents_text)
-            self.assertIn("# Project footer", agents_text)
-
-            # Canonical manifest preserved and updated with remaining skills
-            self.assertTrue(canonical_manifest_file.exists())
-            self.assertFalse((workspace / LEGACY_IDENTITY.manifest_relative_path).exists())
-            manifest = parse_manifest(canonical_manifest_file.read_text(encoding="utf-8"))
-            self.assertEqual(manifest.format, CANONICAL_IDENTITY.manifest_format)
-            self.assertIn("review", manifest.skills)
-            self.assertEqual(manifest.skills["review"].entries, snap.entries)
-
-    def test_decline_migration_leaves_legacy_files_unchanged(self):
+    def test_decline_install_leaves_files_unchanged(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             target = workspace / "AGENTS.md"
-            legacy_text = f"# Project\n\n{LEGACY_IDENTITY.begin_marker}\nOld\n{LEGACY_IDENTITY.end_marker}\n"
-            target.write_text(legacy_text, encoding="utf-8")
+            initial_text = "# Project\n\nCustom rule\n"
+            target.write_text(initial_text, encoding="utf-8")
 
-            # Mock decline with empty input (or 'n')
             proc = subprocess.run(
                 [sys.executable, str(INSTALLER), "--workspace", str(workspace)],
                 input="n\n",
@@ -460,9 +448,9 @@ class InstallerTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0)
             self.assertIn("No changes made.", proc.stdout)
-            self.assertEqual(target.read_text(encoding="utf-8"), legacy_text)
+            self.assertEqual(target.read_text(encoding="utf-8"), initial_text)
 
-    def test_dry_run_migration_previews_migration_without_writing_files(self):
+    def test_dry_run_old_version_does_not_mutate_and_instructs_uninstall(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             target = workspace / "AGENTS.md"
@@ -478,10 +466,9 @@ class InstallerTests(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(INSTALLER), "--workspace", str(workspace), "--dry-run"]
-            res = subprocess.run(cmd, check=True, capture_output=True, text=True)
-
-            self.assertIn("Migrate managed block: agent-toolkit -> jolly-roger-skills", res.stdout)
-            self.assertIn("Migrate manifest:", res.stdout)
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("uninstall", res.stderr.lower())
 
             # Assert files unchanged
             self.assertEqual(target.read_text(encoding="utf-8"), legacy_text)
@@ -507,7 +494,7 @@ class InstallerTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("both canonical", res.stderr)
 
-    def test_migrate_partial_workspace_canonical_markers_legacy_manifest(self):
+    def test_partial_workspace_canonical_markers_legacy_manifest_requires_uninstall_first(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             target = workspace / "AGENTS.md"
@@ -541,38 +528,22 @@ class InstallerTests(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(INSTALLER), "--workspace", str(workspace), "--yes"]
-            subprocess.run(cmd, check=True, capture_output=True, text=True)
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("uninstall", res.stderr.lower())
 
-            self.assertFalse(legacy_manifest_file.exists())
-            canonical_manifest_file = workspace / CANONICAL_IDENTITY.manifest_relative_path
-            self.assertTrue(canonical_manifest_file.exists())
-            self.assertIn(CANONICAL_IDENTITY.begin_marker, target.read_text(encoding="utf-8"))
-
-            # Verify canonical manifest preserves ownership records
-            manifest = parse_manifest(canonical_manifest_file.read_text(encoding="utf-8"))
-            self.assertEqual(manifest.format, CANONICAL_IDENTITY.manifest_format)
-            self.assertIn("review", manifest.skills)
-            self.assertEqual(manifest.skills["review"].entries, snap.entries)
-
-    def test_stale_migration_plan_aborts_if_manifest_modified_after_preview(self):
+    def test_stale_install_plan_aborts_if_manifest_modified_after_preview(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
-            agents_dir = workspace / ".agents"
-            agents_dir.mkdir()
-            legacy_manifest_file = workspace / LEGACY_IDENTITY.manifest_relative_path
-            legacy_manifest_file.write_text(
-                json.dumps({"format": LEGACY_IDENTITY.manifest_format, "version": 1, "skills": {}}),
-                encoding="utf-8",
-            )
+            subprocess.run([sys.executable, str(INSTALLER), "--workspace", str(workspace), "--skills", "review", "--yes"], check=True, capture_output=True, text=True)
 
-            from install import create_install_plan, apply_install_plan
-            plan = create_install_plan(REPOSITORY_ROOT, workspace)
+            from install import create_install_plan, apply_install_plan, Selection
+            plan = create_install_plan(REPOSITORY_ROOT, workspace, selection=Selection(skills=("review", "review-diff"), rules=()))
 
-            # Modify manifest after preview
-            legacy_manifest_file.write_text(
-                json.dumps({"format": LEGACY_IDENTITY.manifest_format, "version": 1, "skills": {}, "comment": "stale"}),
-                encoding="utf-8",
-            )
+            canonical_manifest_file = workspace / CANONICAL_IDENTITY.manifest_relative_path
+            data = json.loads(canonical_manifest_file.read_text(encoding="utf-8"))
+            data["selection"]["rules"] = ["git-safety"]
+            canonical_manifest_file.write_text(json.dumps(data), encoding="utf-8")
 
             with self.assertRaises(ValueError) as ctx:
                 apply_install_plan(plan, REPOSITORY_ROOT)
@@ -591,48 +562,45 @@ class InstallerTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("JSON", res.stderr)
 
-    def test_rollback_restores_legacy_manifest_and_markers_on_failure(self):
+    def test_rollback_restores_v2_manifest_and_agents_on_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             target = workspace / "AGENTS.md"
-            legacy_agents_text = f"# Project\n\n{LEGACY_IDENTITY.begin_marker}\nOld\n{LEGACY_IDENTITY.end_marker}\n"
-            target.write_text(legacy_agents_text, encoding="utf-8")
+            initial_agents_text = "# Project\n\nCustom rule.\n"
+            target.write_text(initial_agents_text, encoding="utf-8")
 
-            agents_dir = workspace / ".agents"
-            agents_dir.mkdir()
-            legacy_manifest_file = workspace / LEGACY_IDENTITY.manifest_relative_path
-            legacy_manifest_raw = json.dumps(
-                {"format": LEGACY_IDENTITY.manifest_format, "version": 1, "skills": {}},
-                indent=2,
-            )
-            legacy_manifest_file.write_text(legacy_manifest_raw, encoding="utf-8")
+            subprocess.run([sys.executable, str(INSTALLER), "--workspace", str(workspace), "--skills", "review", "--rules", "git-safety", "--yes"], check=True, capture_output=True, text=True)
+            before_agents = target.read_text(encoding="utf-8")
+            canonical_manifest_file = workspace / CANONICAL_IDENTITY.manifest_relative_path
+            before_manifest = canonical_manifest_file.read_text(encoding="utf-8")
 
-            from install import create_install_plan, apply_install_plan
-            import install
+            from install import create_install_plan, apply_install_plan, Selection
+            import common.executor as executor
 
-            plan = create_install_plan(REPOSITORY_ROOT, workspace)
+            plan = create_install_plan(REPOSITORY_ROOT, workspace, selection=Selection(skills=("review", "review-diff"), rules=("git-safety", "jsx-rules")))
 
-            # Monkeypatch write_atomically during canonical manifest write to simulate a failure
-            orig_write_atomically = install.write_atomically
+            orig_write_atomically = executor.write_atomically
+
+            failed_once = False
 
             def faulty_write_atomically(path, content):
-                if path == plan.canonical_manifest_path:
+                nonlocal failed_once
+                if path == plan.canonical_manifest_path and not failed_once:
+                    failed_once = True
                     raise IOError("Disk full simulation")
                 return orig_write_atomically(path, content)
 
-            install.write_atomically = faulty_write_atomically
+            executor.write_atomically = faulty_write_atomically
             try:
                 with self.assertRaises(RuntimeError) as ctx:
                     apply_install_plan(plan, REPOSITORY_ROOT)
                 self.assertIn("installation failed and was rolled back", str(ctx.exception))
             finally:
-                install.write_atomically = orig_write_atomically
+                executor.write_atomically = orig_write_atomically
 
-            # Check rollback restored legacy state
-            self.assertEqual(target.read_text(encoding="utf-8"), legacy_agents_text)
-            self.assertTrue(legacy_manifest_file.exists())
-            self.assertEqual(legacy_manifest_file.read_text(encoding="utf-8"), legacy_manifest_raw)
-            self.assertFalse((workspace / CANONICAL_IDENTITY.manifest_relative_path).exists())
+            self.assertEqual(target.read_text(encoding="utf-8"), before_agents)
+            self.assertEqual(canonical_manifest_file.read_text(encoding="utf-8"), before_manifest)
+            self.assertFalse((workspace / ".agents" / "skills" / "review-diff").exists())
 
 
 if __name__ == "__main__":

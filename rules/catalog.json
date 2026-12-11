@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "id": "pragmatic-functional-programming",
+      "label": "Pragmatic Functional Programming",
+      "category": "engineering",
+      "description": "Universal FP foundation for all languages",
+      "requires": [],
+      "rule_file": "rules/skills/pragmatic-functional-programming.md"
+    },
+    {
+      "id": "javascript",
+      "label": "JavaScript",
+      "category": "language",
+      "description": "Canonical ECMAScript runtime semantics",
+      "requires": ["pragmatic-functional-programming"],
+      "rule_file": "rules/skills/javascript.md"
+    },
+    {
+      "id": "typescript",
+      "label": "TypeScript",
+      "category": "language",
+      "description": "Static type-system modeling and tooling",
+      "requires": ["pragmatic-functional-programming", "javascript"],
+      "rule_file": "rules/skills/typescript.md"
+    },
+    {
+      "id": "review",
+      "label": "Review",
+      "category": "workflow",
+      "description": "Review branch changes with implementation context",
+      "requires": [],
+      "rule_file": null
+    },
+    {
+      "id": "review-diff",
+      "label": "Review Diff",
+      "category": "workflow",
+      "description": "Review branch diff against base branch",
+      "requires": [],
+      "rule_file": null
+    },
+    {
+      "id": "merge-master",
+      "label": "Merge Master",
+      "category": "workflow",
+      "description": "Pull and merge updated base branch into work branch",
+      "requires": [],
+      "rule_file": null
+    }
+  ],
+  "standalone_rules": [
+    {
+      "id": "git-safety",
+      "label": "Git Safety",
+      "category": "safety",
+      "description": "Local-only git writes unless remote write is confirmed",
+      "rule_file": "rules/standalone/git-safety.md"
+    },
+    {
+      "id": "jira-safety",
+      "label": "Jira Safety",
+      "category": "safety",
+      "description": "Assigned-to-me default and mutation confirmation",
+      "rule_file": "rules/standalone/jira-safety.md"
+    },
+    {
+      "id": "mongodb-safety",
+      "label": "MongoDB Safety",
+      "category": "safety",
+      "description": "Restrict operations to workspace-local db alias",
+      "rule_file": "rules/standalone/mongodb-safety.md"
+    },
+    {
+      "id": "scss-rules",
+      "label": "SCSS Rules",
+      "category": "conventions",
+      "description": "Kebab-case root class, nested children, rem units",
+      "rule_file": "rules/standalone/scss-rules.md"
+    },
+    {
+      "id": "jsx-rules",
+      "label": "JSX Rules",
+      "category": "conventions",
+      "description": "No nested ternary operators in JSX markup",
+      "rule_file": "rules/standalone/jsx-rules.md"
+    },
+    {
+      "id": "readme-guidance",
+      "label": "README Guidance",
+      "category": "conventions",
+      "description": "High-level README structure without duplication",
+      "rule_file": "rules/standalone/readme-guidance.md"
+    }
+  ]
+}

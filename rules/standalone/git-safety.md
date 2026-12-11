@@ -1,0 +1,23 @@
+## Git Safety
+
+  - Git read operations against remotes are allowed when useful, including `git fetch`, `git ls-remote`, and reading remote refs.
+  - Git write operations must be local-only unless I explicitly request a remote write.
+  - Do not run remote-mutating commands by default, including:
+    - `git push`
+    - `git push --force`
+    - `git push --delete`
+    - `git tag` followed by pushing tags
+    - `git remote set-url`
+    - `git remote add`
+    - `git remote remove`
+    - `git remote rename`
+  - Before any remote git write operation, ask for confirmation and state the exact command.
+  - Local write operations are allowed, including:
+    - `git checkout -b`
+    - `git switch -c`
+    - `git branch`
+    - `git add`
+    - `git commit`
+    - `git stash`
+    - `git tag` when not pushed
+  - Branches should be created locally first and not pushed unless I explicitly ask.

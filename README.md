@@ -32,13 +32,29 @@ A centralized repository for building and distributing hierarchical coding-agent
   - [`merge-master`](./skills/merge-master/SKILL.md)
   - [`review`](./skills/review/SKILL.md)
   - [`review-diff`](./skills/review-diff/SKILL.md)
+- [`tools/cli.py`](./tools/cli.py) — unified interactive CLI and subcommands (`install`, `update`, `status`, `uninstall`) for selective skill and `AGENTS.md` rule management.
 - [`tools/install.py`](./tools/install.py) — updates the managed section of a workspace’s `AGENTS.md` and copies skills into `.agents/skills/` with manifest-backed tracking while preserving project-specific instructions.
 - [`tools/uninstall.py`](./tools/uninstall.py) — removes managed instructions and exact manifest-verified skill copies from a workspace.
+- [`rules/`](./rules/catalog.json) — declarative skill/rule catalog and modular `AGENTS.md` rule fragments.
 - [`tests/`](./tests/) — test suite verifying installer and uninstaller updates, repeatability, conflict handling, and preservation of existing workspace content.
 
 ## Install shared rules
 
-Run the interactive installer from any directory:
+Run the unified interactive CLI from any directory:
+
+```bash
+python3 /path/to/skills/tools/cli.py
+```
+
+Or invoke subcommands directly (`install`, `update`, `status`, `uninstall`):
+
+```bash
+python3 /path/to/skills/tools/cli.py install --workspace /path/to/workspace --skills typescript,review --rules git-safety --yes
+python3 /path/to/skills/tools/cli.py update --workspace /path/to/workspace --yes
+python3 /path/to/skills/tools/cli.py status --workspace /path/to/workspace
+```
+
+You can also run the standalone installer directly:
 
 ```bash
 python3 /path/to/skills/tools/install.py --workspace /path/to/workspace
