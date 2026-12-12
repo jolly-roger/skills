@@ -602,6 +602,172 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(canonical_manifest_file.read_text(encoding="utf-8"), before_manifest)
             self.assertFalse((workspace / ".agents" / "skills" / "review-diff").exists())
 
+    def test_rollback_directory_ownership_preserves_preexisting_dirs(self):
+        from install import create_install_plan, apply_install_plan, Selection
+        import common.executor as executor
+
+        for pre_state in ("none", "agents_only", "agents_and_skills"):
+            with tempfile.TemporaryDirectory() as directory:
+                workspace = Path(directory)
+                agents_dir = workspace / ".agents"
+                skills_dir = agents_dir / "skills"
+                if pre_state == "agents_only":
+                    agents_dir.mkdir()
+                elif pre_state == "agents_and_skills":
+                    skills_dir.mkdir(parents=True)
+
+                plan = create_install_plan(
+                    REPOSITORY_ROOT,
+                    workspace,
+                    selection=Selection(skills=("review",), rules=("git-safety",)),
+                )
+
+                orig_write_atomically = executor.write_atomically
+
+                def faulty_write_atomically(path, content):
+                    if path == plan.canonical_manifest_path:
+                        raise IOError("Disk full simulation")
+                    return orig_write_atomically(path, content)
+
+                executor.write_atomically = faulty_write_atomically
+                try:
+                    with self.assertRaises(RuntimeError):
+                        apply_install_plan(plan, REPOSITORY_ROOT)
+                finally:
+                    executor.write_atomically = orig_write_atomically
+
+                if pre_state == "none":
+                    self.assertFalse(agents_dir.exists())
+                elif pre_state == "agents_only":
+                    self.assertTrue(agents_dir.is_dir())
+                    self.assertFalse(skills_dir.exists())
+                else:
+                    self.assertTrue(agents_dir.is_dir())
+                    self.assertTrue(skills_dir.is_dir())
+                self.assertFalse((workspace / "AGENTS.md").exists())
+                self.assertFalse((workspace / CANONICAL_IDENTITY.manifest_relative_path).exists())
+
+    def test_apply_preserves_preexisting_temp_paths_and_cleans_up_on_setup_failure(self):
+        from unittest import mock
+        from install import create_install_plan, apply_install_plan, Selection
+        import common.executor as executor
+
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "ws"
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            (outside / "keep.txt").write_text("outside", encoding="utf-8")
+
+            agents_dir = workspace / ".agents"
+            pre_staging = agents_dir / ".staging_tmp"
+            pre_staging.mkdir(parents=True)
+            (pre_staging / "keep.txt").write_text("preexisting", encoding="utf-8")
+            pre_backup_link = agents_dir / ".backup_tmp"
+            pre_backup_link.symlink_to(outside)
+
+            plan = create_install_plan(
+                REPOSITORY_ROOT,
+                workspace,
+                selection=Selection(skills=("review",), rules=()),
+            )
+            apply_install_plan(plan, REPOSITORY_ROOT)
+
+            self.assertEqual((pre_staging / "keep.txt").read_text(encoding="utf-8"), "preexisting")
+            self.assertTrue(pre_backup_link.is_symlink())
+            self.assertEqual((outside / "keep.txt").read_text(encoding="utf-8"), "outside")
+            leftover = [p for p in agents_dir.iterdir() if p.name.startswith((".staging_tmp.", ".backup_tmp."))]
+            self.assertEqual(leftover, [])
+
+        # Setup failure (mkdtemp fails after skills_dir creation) cleans up created dirs
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            plan = create_install_plan(
+                REPOSITORY_ROOT,
+                workspace,
+                selection=Selection(skills=("review",), rules=()),
+            )
+            with mock.patch.object(executor.tempfile, "mkdtemp", side_effect=OSError("no space")):
+                with self.assertRaises(RuntimeError) as ctx:
+                    apply_install_plan(plan, REPOSITORY_ROOT)
+                self.assertIn("installation failed and was rolled back", str(ctx.exception))
+            self.assertFalse((workspace / ".agents").exists())
+
+    def test_post_commit_cleanup_failure_is_surfaced_without_claiming_rollback(self):
+        from unittest import mock
+        from install import create_install_plan, apply_install_plan, Selection
+        import install
+        import common.executor as executor
+
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            plan = create_install_plan(
+                REPOSITORY_ROOT,
+                workspace,
+                selection=Selection(skills=("review",), rules=()),
+            )
+
+            orig_rmtree = executor.shutil.rmtree
+
+            def failing_rmtree(path, *args, **kwargs):
+                if Path(path).name.startswith(".staging_tmp."):
+                    raise PermissionError("busy temp dir")
+                return orig_rmtree(path, *args, **kwargs)
+
+            with mock.patch.object(executor.shutil, "rmtree", side_effect=failing_rmtree):
+                with self.assertRaises(executor.PostCommitCleanupError) as ctx:
+                    apply_install_plan(plan, REPOSITORY_ROOT)
+            msg = str(ctx.exception)
+            self.assertIn(".staging_tmp.", msg)
+            self.assertIn("committed", msg)
+            self.assertNotIn("rolled back", msg)
+            # Committed state remains intact
+            self.assertTrue((workspace / ".agents" / "skills" / "review").is_dir())
+            self.assertTrue((workspace / CANONICAL_IDENTITY.manifest_relative_path).is_file())
+
+        # Verify CLI wrapper exits nonzero without clean-success output
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            with (
+                mock.patch.object(sys, "argv", ["install.py", "--workspace", str(workspace), "--skills", "review", "--yes"]),
+                mock.patch.object(executor.shutil, "rmtree", side_effect=PermissionError("busy")),
+                self.assertRaises(SystemExit) as exit_ctx,
+            ):
+                install.main()
+            self.assertNotEqual(exit_ctx.exception.code, 0)
+
+    def test_rollback_temp_cleanup_failure_preserves_original_error_and_paths(self):
+        from unittest import mock
+        from install import create_install_plan, apply_install_plan, Selection
+        import common.executor as executor
+
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            plan = create_install_plan(
+                REPOSITORY_ROOT,
+                workspace,
+                selection=Selection(skills=("review",), rules=()),
+            )
+
+            orig_rmtree = executor.shutil.rmtree
+
+            def failing_temp_rmtree(path, *args, **kwargs):
+                if Path(path).name.startswith((".staging_tmp.", ".backup_tmp.")):
+                    raise PermissionError("locked temp")
+                return orig_rmtree(path, *args, **kwargs)
+
+            with (
+                mock.patch.object(executor, "write_atomically", side_effect=IOError("Disk full simulation")),
+                mock.patch.object(executor.shutil, "rmtree", side_effect=failing_temp_rmtree),
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    apply_install_plan(plan, REPOSITORY_ROOT)
+            msg = str(ctx.exception)
+            self.assertIn("Disk full simulation", msg)
+            self.assertIn(".staging_tmp.", msg)
+            self.assertIn(".backup_tmp.", msg)
+            self.assertNotIn("was rolled back", msg)
+            self.assertIn("rollback cleanup incomplete", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

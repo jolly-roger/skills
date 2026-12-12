@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import select
 import sys
 from typing import TextIO
 
@@ -67,7 +68,7 @@ def style(text: str, *styles: str, enabled: bool = True) -> str:
 def read_raw_key(stdin: TextIO | None = None) -> str:
     """Read a single logical keypress using POSIX termios raw mode.
 
-    Returns logical names: 'UP', 'DOWN', 'SPACE', 'ENTER', 'ESC', or single char.
+    Returns logical names: 'UP', 'DOWN', 'SPACE', 'ENTER', 'ESC', 'EOF', or single char.
     """
     if not HAS_TERMIOS or termios is None or tty is None:
         raise RuntimeError("termios raw mode is unavailable on this platform")
@@ -77,7 +78,10 @@ def read_raw_key(stdin: TextIO | None = None) -> str:
     old_settings = termios.tcgetattr(fd)
     try:
         tty.setraw(fd)
-        ch = os.read(fd, 1).decode("utf-8", errors="replace")
+        raw = os.read(fd, 1)
+        if not raw:
+            return "EOF"
+        ch = raw.decode("utf-8", errors="replace")
         if ch == "\x03":
             raise KeyboardInterrupt
         if ch in ("\r", "\n"):
@@ -85,10 +89,25 @@ def read_raw_key(stdin: TextIO | None = None) -> str:
         if ch == " ":
             return "SPACE"
         if ch == "\x1b":
-            seq = os.read(fd, 2).decode("utf-8", errors="replace")
-            if seq == "[A":
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if not ready:
+                return "ESC"
+            raw_first = os.read(fd, 1)
+            if not raw_first:
+                return "EOF"
+            seq_first = raw_first.decode("utf-8", errors="replace")
+            if seq_first != "[":
+                return "ESC"
+            ready_next, _, _ = select.select([fd], [], [], 0.05)
+            if not ready_next:
+                return "ESC"
+            raw_second = os.read(fd, 1)
+            if not raw_second:
+                return "EOF"
+            seq_second = raw_second.decode("utf-8", errors="replace")
+            if seq_second == "A":
                 return "UP"
-            if seq == "[B":
+            if seq_second == "B":
                 return "DOWN"
             return "ESC"
         return ch

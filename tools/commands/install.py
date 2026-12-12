@@ -15,11 +15,11 @@ from common.catalog import (
 )
 from common.executor import apply_install_plan
 from common.planning import (
-    InstallPlan,
     OldInstallationError,
     Selection,
     classify_workspace_identity,
     create_install_plan,
+    format_old_version_message,
 )
 from tui.preview import build_install_diff_lines, render_install_summary
 from tui.prompts import (
@@ -78,11 +78,16 @@ def resolve_flag_selection(
     if not select_all and skills_arg is None and rules_arg is None:
         return None
 
+    identity = classify_workspace_identity(repository_root, workspace)
+    if identity.state == "old_version":
+        raise OldInstallationError(
+            format_old_version_message(workspace, identity.old_version_reasons)
+        )
+
     catalog = load_catalog(repository_root)
     if select_all:
         return Selection(skills=catalog.skill_ids, rules=catalog.rule_ids)
 
-    identity = classify_workspace_identity(repository_root, workspace)
     if identity.state == "v2" and identity.manifest_class.manifest is not None:
         recorded = identity.manifest_class.manifest.selection
         default_skills = (
@@ -145,11 +150,11 @@ def run_interactive_install(repository_root: Path, workspace: Path) -> int:
         return 1
 
     if identity.state == "old_version":
-        try:
-            create_install_plan(repository_root, workspace)
-        except OldInstallationError as error:
-            print(str(error), file=sys.stderr)
-            return 1
+        print(
+            format_old_version_message(workspace, identity.old_version_reasons),
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         catalog = load_catalog(repository_root)

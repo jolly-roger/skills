@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 import sys
 from typing import Callable
 
-from common.planning import inspect_workspace_status
+from common.planning import format_old_version_message, inspect_workspace_status
 from tui.prompts import MenuOption, prompt_menu, prompt_text
 
 
@@ -65,8 +64,7 @@ def run_interactive_hub(
 
     if status.state == "old_version" and action in ("install", "update"):
         print(
-            "In-place upgrade from v1 or legacy installations is not supported.\n"
-            f"Run uninstall first: python3 tools/uninstall.py --workspace {workspace}",
+            format_old_version_message(workspace, status.old_version_reasons),
             file=sys.stderr,
         )
         return 1

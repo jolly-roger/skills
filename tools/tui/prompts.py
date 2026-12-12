@@ -8,9 +8,6 @@ from typing import Callable, Iterable, TextIO
 
 from tui.terminal import read_raw_key, style, supports_color, supports_tty_raw_mode
 
-_CANCEL_SENTINEL = object()
-_BACK_SENTINEL = object()
-
 
 @dataclass(frozen=True)
 class MenuOption:
@@ -124,6 +121,9 @@ def prompt_menu(
     out = sys.stdout if stdout is None else stdout
     use_color = supports_color(out)
 
+    if not options:
+        return None
+
     if not force_fallback and supports_tty_raw_mode(stdin, out):
         index = 0
         while True:
@@ -152,7 +152,7 @@ def prompt_menu(
                 index = (index + 1) % len(options)
             elif key == "ENTER":
                 return options[index].id
-            elif key in ("ESC", "q"):
+            elif key in ("ESC", "q", "EOF"):
                 return None
 
     # Numbered fallback mode
@@ -201,6 +201,9 @@ def prompt_checkboxes(
         resolve_selection=resolve_selection,
         find_dependents=find_dependents,
     )
+
+    if not items:
+        return CheckboxSelectionResult(selected=(), action="confirm")
 
     if not force_fallback and supports_tty_raw_mode(stdin, out):
         cursor = 0
@@ -255,7 +258,7 @@ def prompt_checkboxes(
                 return CheckboxSelectionResult(selected=state.ordered_selected(), action="confirm")
             elif key == "b":
                 return CheckboxSelectionResult(selected=state.ordered_selected(), action="back")
-            elif key in ("ESC", "q"):
+            elif key in ("ESC", "q", "EOF"):
                 return CheckboxSelectionResult(selected=state.ordered_selected(), action="cancel")
 
     # Non-TTY numbered fallback

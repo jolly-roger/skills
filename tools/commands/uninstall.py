@@ -24,7 +24,10 @@ def run_interactive_uninstall(repository_root: Path, workspace: Path) -> int:
     if not plan.has_changes:
         for warning in plan.warnings:
             print(f"Warning: {warning}")
-        print(f"Already uninstalled: {workspace}")
+        if plan.warnings or plan.manifest_path is not None:
+            print(f"No safely removable artifacts remain in {workspace}")
+        else:
+            print(f"Already uninstalled: {workspace}")
         return 0
 
     use_color = supports_color()
@@ -75,7 +78,10 @@ def run_uninstall_command(args: argparse.Namespace, repository_root: Path) -> in
     if not plan.has_changes:
         for warning in plan.warnings:
             print(f"Warning: {warning}")
-        print(f"Already uninstalled: {workspace}")
+        if plan.warnings or plan.manifest_path is not None:
+            print(f"No safely removable artifacts remain in {workspace}")
+        else:
+            print(f"Already uninstalled: {workspace}")
         return 0
 
     use_color = supports_color()

@@ -8,5 +8,6 @@
 | D-00004 | [Copy skills into workspaces](./D-00004-copy-skills-into-workspaces.md) | Accepted | 2026-11-04 |
 | D-00005 | [Repository and installation identity](./D-00005-repository-and-installation-identity.md) | Accepted | 2026-11-04 |
 | D-00006 | [Skill layering and language hierarchy](./D-00006-skill-layering-and-language-hierarchy.md) | Accepted | 2026-11-17 |
+| D-00007 | [Interactive CLI and modular skill/rule installation](./D-00007-interactive-cli-and-modular-installation.md) | Accepted | 2026-12-11 |
 
 Use [the decision template](./TEMPLATE.md) when recording a new project-wide decision. When a decision status changes, update both its document and this table in the same change.

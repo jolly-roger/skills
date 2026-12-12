@@ -20,11 +20,13 @@ from common.planning import (
     NotInstalledError,
     OldInstallationError,
     Selection,
+    WorkspaceStatus,
     create_install_plan,
     create_uninstall_plan,
     create_update_plan,
     inspect_workspace_status,
 )
+from commands.install import resolve_flag_selection
 from common.skill_manifest import (
     VERSION_1,
     VERSION_2,
@@ -32,8 +34,9 @@ from common.skill_manifest import (
     create_manifest,
     parse_manifest,
 )
+from tui.preview import render_status
 from tui.prompts import CheckboxItem, CheckboxState, MenuOption, prompt_checkboxes, prompt_menu, prompt_review_action
-from tui.terminal import style, supports_color
+from tui.terminal import read_raw_key, style, supports_color, supports_tty_raw_mode
 
 REPOSITORY_ROOT = TOOLS_DIR.parent
 CLI = TOOLS_DIR / "cli.py"
@@ -386,6 +389,170 @@ class CliAndSelectiveInstallerTests(unittest.TestCase):
             input_fn=lambda _: next(rev_answers),
         )
         self.assertEqual(choice, "cancel")
+
+    def test_read_raw_key_esc_does_not_block_and_arrows_work(self):
+        fake_stdin = mock.MagicMock()
+        fake_stdin.fileno.return_value = 99
+
+        with (
+            mock.patch("tui.terminal.HAS_TERMIOS", True),
+            mock.patch("tui.terminal.termios") as mock_termios,
+            mock.patch("tui.terminal.tty"),
+            mock.patch("tui.terminal.os.read", side_effect=[b"\x1b"]) as mock_read,
+            mock.patch("tui.terminal.select.select", return_value=([], [], [])),
+        ):
+            mock_termios.tcgetattr.return_value = []
+            self.assertEqual(read_raw_key(fake_stdin), "ESC")
+            self.assertEqual(mock_read.call_count, 1)
+
+        with (
+            mock.patch("tui.terminal.HAS_TERMIOS", True),
+            mock.patch("tui.terminal.termios") as mock_termios,
+            mock.patch("tui.terminal.tty"),
+            mock.patch("tui.terminal.os.read", side_effect=[b"\x1b", b"[", b"A"]),
+            mock.patch("tui.terminal.select.select", return_value=([99], [], [])),
+        ):
+            mock_termios.tcgetattr.return_value = []
+            self.assertEqual(read_raw_key(fake_stdin), "UP")
+
+    def test_render_status_shows_skill_only_outdated_rules_and_old_version_warnings(self):
+        ws = Path("/tmp/example")
+        skill_only_outdated = WorkspaceStatus(
+            workspace=ws,
+            state="outdated",
+            summary="1 skill, 0 rules installed (updates available)",
+            self_install=False,
+            selected_skills=("pragmatic-functional-programming",),
+            selected_rules=(),
+            rules_outdated=True,
+        )
+        rendered = "\n".join(render_status(skill_only_outdated, use_color=False))
+        self.assertIn("AGENTS.md rules are outdated", rendered)
+
+        old_with_warning = WorkspaceStatus(
+            workspace=ws,
+            state="old_version",
+            summary="Old v1/legacy installation — run Uninstall first",
+            self_install=False,
+            old_version_reasons=("version 1 manifest: /tmp/example/.agents/jolly-roger-skills-manifest.json",),
+            warnings=("unproven or foreign skill link: /tmp/example/.agents/skills/other",),
+        )
+        old_rendered = "\n".join(render_status(old_with_warning, use_color=False))
+        self.assertIn("Warning: unproven or foreign skill link", old_rendered)
+
+    def test_resolve_flag_selection_enforces_old_version_guard_before_flag_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            manifest_path = ws / CANONICAL_IDENTITY.manifest_relative_path
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(
+                json.dumps({"format": CANONICAL_IDENTITY.manifest_format, "version": 1, "skills": {}}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(OldInstallationError):
+                resolve_flag_selection(
+                    REPOSITORY_ROOT,
+                    ws,
+                    skills_arg="nonexistent-skill",
+                    rules_arg=None,
+                    select_all=False,
+                )
+
+    def test_reconfiguring_to_rules_only_removes_empty_skills_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            subprocess.run(
+                [sys.executable, str(CLI), "install", "--workspace", str(ws), "--skills", "review", "--rules", "git-safety", "--yes"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertTrue((ws / ".agents" / "skills" / "review").is_dir())
+
+            subprocess.run(
+                [sys.executable, str(CLI), "install", "--workspace", str(ws), "--skills", "", "--rules", "git-safety", "--yes"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertFalse((ws / ".agents" / "skills").exists())
+            self.assertTrue((ws / CANONICAL_IDENTITY.manifest_relative_path).is_file())
+
+    def test_missing_termios_falls_back_cleanly_even_when_tty(self):
+        fake_tty = mock.MagicMock()
+        fake_tty.isatty.return_value = True
+        with mock.patch("tui.terminal.HAS_TERMIOS", False):
+            self.assertFalse(supports_tty_raw_mode(fake_tty, fake_tty))
+
+    def test_interactive_hub_routes_status_and_blocks_old_version_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            # Option 3 = Inspect Status, then workspace path
+            proc_status = subprocess.run(
+                [sys.executable, str(CLI)],
+                input=f"3\n{ws}\n",
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(proc_status.returncode, 0)
+            self.assertIn("Status: Not installed", proc_status.stdout)
+
+            # Seed v1 manifest and pick Option 1 (Install / Configure) -> blocked at Step 1
+            manifest_path = ws / CANONICAL_IDENTITY.manifest_relative_path
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(
+                json.dumps({"format": CANONICAL_IDENTITY.manifest_format, "version": 1, "skills": {}}),
+                encoding="utf-8",
+            )
+            proc_old = subprocess.run(
+                [sys.executable, str(CLI)],
+                input=f"1\n{ws}\n",
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(proc_old.returncode, 0)
+            self.assertIn("uninstall", proc_old.stderr.lower())
+
+    def test_raw_mode_eof_cancels_cleanly_without_spinning(self):
+        fake_stdin = mock.MagicMock()
+        fake_stdin.fileno.return_value = 99
+        fake_stdin.isatty.return_value = True
+        out = io.StringIO()
+
+        with (
+            mock.patch("tui.terminal.HAS_TERMIOS", True),
+            mock.patch("tui.terminal.termios") as mock_termios,
+            mock.patch("tui.terminal.tty"),
+            mock.patch("tui.terminal.os.read", return_value=b"") as mock_read,
+        ):
+            mock_termios.tcgetattr.return_value = []
+            self.assertEqual(read_raw_key(fake_stdin), "EOF")
+            self.assertEqual(mock_read.call_count, 1)
+
+        with (
+            mock.patch("tui.prompts.supports_tty_raw_mode", return_value=True),
+            mock.patch("tui.prompts.read_raw_key", return_value="EOF") as mock_raw_key,
+        ):
+            self.assertIsNone(
+                prompt_menu(
+                    "Action",
+                    [MenuOption("install", "Install")],
+                    stdin=fake_stdin,
+                    stdout=out,
+                )
+            )
+            self.assertEqual(mock_raw_key.call_count, 1)
+
+            res = prompt_checkboxes(
+                "Skills",
+                "Subtitle",
+                [CheckboxItem(id="review", label="Review", group="Workflows")],
+                [],
+                stdin=fake_stdin,
+                stdout=out,
+            )
+            self.assertEqual(res.action, "cancel")
+            self.assertEqual(mock_raw_key.call_count, 2)
 
 
 if __name__ == "__main__":

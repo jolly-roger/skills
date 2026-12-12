@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 
 from common.agents_file import (
     compose_agents_markdown,
@@ -30,6 +31,36 @@ from common.skill_manifest import (
     inspect_workspace_manifests,
     serialize_manifest,
 )
+
+
+class PostCommitCleanupError(RuntimeError):
+    """Raised when an operation commits workspace changes but owned temp cleanup fails."""
+
+
+def _collect_temp_cleanup_failures(paths: list[Path | None]) -> list[str]:
+    """Remove operation-owned temporary directories and return failure descriptions."""
+    failures: list[str] = []
+    for path in paths:
+        if path is None or not (path.exists() or path.is_symlink()):
+            continue
+        try:
+            shutil.rmtree(path)
+        except OSError as err:
+            failures.append(f"{path} ({err})")
+        else:
+            if path.exists() or path.is_symlink():
+                failures.append(str(path))
+    return failures
+
+
+def _cleanup_owned_temp_dirs(paths: list[Path | None], operation_label: str) -> None:
+    """Remove operation-owned temporary directories and raise PostCommitCleanupError on failure."""
+    failures = _collect_temp_cleanup_failures(paths)
+    if failures:
+        details = "; ".join(failures)
+        raise PostCommitCleanupError(
+            f"{operation_label} committed, but temporary cleanup failed for: {details}"
+        )
 
 
 def validate_install_preconditions(plan: InstallPlan, repository_root: Path) -> None:
@@ -105,29 +136,30 @@ def apply_install_plan(plan: InstallPlan, repository_root: Path) -> None:
     agents_dir = plan.workspace / ".agents"
     skills_dir = agents_dir / "skills"
 
-    needs_skills_dir = any(act.action in ("create", "update") for act in plan.skill_actions)
-    needs_agents_dir = needs_skills_dir or plan.after_manifest is not None
+    created_agents_dir = not agents_dir.exists()
+    created_skills_dir = not skills_dir.exists()
 
-    if needs_skills_dir:
-        skills_dir.mkdir(parents=True, exist_ok=True)
-    elif needs_agents_dir:
-        agents_dir.mkdir(parents=True, exist_ok=True)
+    needs_skills_dir = any(act.action in ("create", "update") for act in plan.skill_actions)
+    needs_temp_dirs = needs_skills_dir or any(
+        act.action in ("update", "retire", "remove_deselected") for act in plan.skill_actions
+    )
+    needs_agents_dir = needs_skills_dir or needs_temp_dirs or plan.after_manifest is not None
 
     staging_temp_parent: Path | None = None
     backup_dir: Path | None = None
-    if needs_skills_dir or any(
-        act.action in ("update", "retire", "remove_deselected") for act in plan.skill_actions
-    ):
-        agents_dir.mkdir(parents=True, exist_ok=True)
-        staging_temp_parent = agents_dir / ".staging_tmp"
-        staging_temp_parent.mkdir(parents=True, exist_ok=True)
-        backup_dir = agents_dir / ".backup_tmp"
-        backup_dir.mkdir(parents=True, exist_ok=True)
-
     backups: list[tuple[Path, Path]] = []
     staged_copies: list[tuple[Path, Path]] = []
 
     try:
+        if needs_skills_dir:
+            skills_dir.mkdir(parents=True, exist_ok=True)
+        elif needs_agents_dir:
+            agents_dir.mkdir(parents=True, exist_ok=True)
+
+        if needs_temp_dirs:
+            staging_temp_parent = Path(tempfile.mkdtemp(prefix=".staging_tmp.", dir=agents_dir))
+            backup_dir = Path(tempfile.mkdtemp(prefix=".backup_tmp.", dir=agents_dir))
+
         # Step 1: Stage all new/updated copies
         if staging_temp_parent is not None:
             for action in plan.skill_actions:
@@ -192,16 +224,29 @@ def apply_install_plan(plan: InstallPlan, repository_root: Path) -> None:
         else:
             plan.canonical_manifest_path.unlink(missing_ok=True)
 
-        if staging_temp_parent is not None:
-            shutil.rmtree(staging_temp_parent, ignore_errors=True)
-        if backup_dir is not None:
-            shutil.rmtree(backup_dir, ignore_errors=True)
+        cleanup_failures = _collect_temp_cleanup_failures([staging_temp_parent, backup_dir])
+        if created_skills_dir:
+            try:
+                remove_empty_directory(skills_dir)
+            except OSError:
+                pass
+        if created_agents_dir:
+            try:
+                remove_empty_directory(agents_dir)
+            except OSError:
+                pass
+        if cleanup_failures:
+            details = "; ".join(cleanup_failures)
+            raise RuntimeError(
+                f"installation failed ({error}); rollback cleanup incomplete for temporary artifact(s): {details}"
+            ) from error
         raise RuntimeError(f"installation failed and was rolled back: {error}") from error
 
-    if staging_temp_parent is not None:
-        shutil.rmtree(staging_temp_parent, ignore_errors=True)
-    if backup_dir is not None:
-        shutil.rmtree(backup_dir, ignore_errors=True)
+    cleanup_error: PostCommitCleanupError | None = None
+    try:
+        _cleanup_owned_temp_dirs([staging_temp_parent, backup_dir], "installation")
+    except PostCommitCleanupError as error:
+        cleanup_error = error
 
     if plan.manifest_action == "remove":
         try:
@@ -209,6 +254,14 @@ def apply_install_plan(plan: InstallPlan, repository_root: Path) -> None:
             remove_empty_directory(agents_dir)
         except OSError as error:
             sys.stderr.write(f"Warning: directory cleanup failed: {error}\n")
+    elif not plan.resolved_selection.skills:
+        try:
+            remove_empty_directory(skills_dir)
+        except OSError as error:
+            sys.stderr.write(f"Warning: directory cleanup failed: {error}\n")
+
+    if cleanup_error is not None:
+        raise cleanup_error
 
 
 def validate_uninstall_preconditions(plan: UninstallPlan, repository_root: Path) -> None:
@@ -251,6 +304,11 @@ def validate_uninstall_preconditions(plan: UninstallPlan, repository_root: Path)
                 raise ValueError(
                     f"workspace changed before removing {action.target_path}; rerun the uninstaller"
                 )
+        elif action.action == "clean_stale_manifest":
+            if action.target_path.exists() or action.target_path.is_symlink():
+                raise ValueError(
+                    f"workspace changed before cleaning stale manifest for {action.target_path}; rerun the uninstaller"
+                )
 
 
 def apply_uninstall_plan(plan: UninstallPlan, repository_root: Path) -> None:
@@ -259,18 +317,27 @@ def apply_uninstall_plan(plan: UninstallPlan, repository_root: Path) -> None:
     agents_dir = plan.workspace / ".agents"
     skills_dir = agents_dir / "skills"
 
-    backup_dir = agents_dir / ".uninstall_backup_tmp"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-
+    created_agents_dir = not agents_dir.exists()
+    needs_backup_dir = any(
+        action.action in ("remove_copy", "remove_legacy_link")
+        for action in plan.skill_actions
+    )
+    backup_dir: Path | None = None
     backups: list[tuple[Path, Path, str]] = []
 
     try:
+        if needs_backup_dir:
+            agents_dir.mkdir(parents=True, exist_ok=True)
+            backup_dir = Path(
+                tempfile.mkdtemp(prefix=".uninstall_backup_tmp.", dir=agents_dir)
+            )
+
         for action in plan.skill_actions:
-            if action.action == "remove_copy":
+            if action.action == "remove_copy" and backup_dir is not None:
                 bk = backup_dir / f"{action.name}.bak"
                 action.target_path.rename(bk)
                 backups.append((action.target_path, bk, "dir"))
-            elif action.action == "remove_legacy_link":
+            elif action.action == "remove_legacy_link" and backup_dir is not None:
                 bk = backup_dir / f"{action.name}.bak"
                 bk.symlink_to(action.raw_symlink or "")
                 action.target_path.unlink()
@@ -307,13 +374,30 @@ def apply_uninstall_plan(plan: UninstallPlan, repository_root: Path) -> None:
         if plan.manifest_path is not None and plan.before_manifest_raw is not None:
             write_atomically(plan.manifest_path, plan.before_manifest_raw)
 
-        shutil.rmtree(backup_dir, ignore_errors=True)
+        cleanup_failures = _collect_temp_cleanup_failures([backup_dir])
+        if created_agents_dir:
+            try:
+                remove_empty_directory(agents_dir)
+            except OSError:
+                pass
+        if cleanup_failures:
+            details = "; ".join(cleanup_failures)
+            raise RuntimeError(
+                f"uninstallation failed ({error}); rollback cleanup incomplete for temporary artifact(s): {details}"
+            ) from error
         raise RuntimeError(f"uninstallation failed and was rolled back: {error}") from error
 
-    shutil.rmtree(backup_dir, ignore_errors=True)
+    cleanup_error: PostCommitCleanupError | None = None
+    try:
+        _cleanup_owned_temp_dirs([backup_dir], "uninstallation")
+    except PostCommitCleanupError as error:
+        cleanup_error = error
 
     try:
         remove_empty_directory(skills_dir)
         remove_empty_directory(agents_dir)
     except OSError as error:
         sys.stderr.write(f"Warning: directory cleanup failed: {error}\n")
+
+    if cleanup_error is not None:
+        raise cleanup_error

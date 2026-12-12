@@ -144,14 +144,17 @@ def render_status(status: WorkspaceStatus, use_color: bool = False) -> list[str]
         lines.append(
             f"Run uninstall first: python3 tools/uninstall.py --workspace {status.workspace}"
         )
+        for warning in status.warnings:
+            lines.append(style(f"Warning: {warning}", "yellow", enabled=use_color))
         return lines
 
     if status.self_install and status.selected_skills:
         lines.append("Rules: root AGENTS.md is authoritative (not manifest-managed)")
     elif status.selected_rules:
         lines.append(f"Standalone rules: {', '.join(status.selected_rules)}")
-        if status.rules_outdated:
-            lines.append(style("  AGENTS.md rules are outdated", "yellow", enabled=use_color))
+
+    if status.rules_outdated and not status.self_install:
+        lines.append(style("  AGENTS.md rules are outdated", "yellow", enabled=use_color))
 
     if status.skill_details:
         lines.append("Skills:")

@@ -92,7 +92,10 @@ def main() -> int:
     if not plan.has_changes:
         for warning in plan.warnings:
             print(f"Warning: {warning}")
-        print(f"Already uninstalled: {workspace}")
+        if plan.warnings or plan.manifest_path is not None:
+            print(f"No safely removable artifacts remain in {workspace}")
+        else:
+            print(f"Already uninstalled: {workspace}")
         return 0
 
     preview_plan(plan)

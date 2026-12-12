@@ -8,7 +8,6 @@ import sys
 
 from common.planning import inspect_workspace_status
 from tui.preview import render_status
-from tui.prompts import prompt_text
 from tui.terminal import supports_color
 
 

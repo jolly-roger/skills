@@ -431,6 +431,214 @@ class UninstallTests(unittest.TestCase):
             self.assertTrue(legacy_manifest_file.exists())
             self.assertEqual(legacy_manifest_file.read_text(encoding="utf-8"), legacy_raw)
 
+    def test_stale_manifest_cleanup_aborts_if_target_appears_before_apply(self):
+        from uninstall import create_uninstall_plan, apply_uninstall_plan
+        from common.skill_manifest import ManifestEntry, SkillManifestEntry, create_manifest, VERSION_2, ManifestSelection
+
+        for creator_kind in ("file", "dir", "symlink"):
+            with tempfile.TemporaryDirectory() as directory:
+                ws = Path(directory)
+                skills_dir = ws / ".agents" / "skills"
+                skills_dir.mkdir(parents=True)
+                manifest_path = ws / CANONICAL_IDENTITY.manifest_relative_path
+                manifest = create_manifest(
+                    {
+                        "review": SkillManifestEntry(
+                            name="review",
+                            target="skills/review",
+                            entries=(ManifestEntry(path="SKILL.md", type="file", sha256="a" * 64),),
+                        )
+                    },
+                    identity=CANONICAL_IDENTITY,
+                    version=VERSION_2,
+                    selection=ManifestSelection(skills=("review",), rules=()),
+                )
+                before_raw = manifest.to_json()
+                manifest_path.write_text(before_raw, encoding="utf-8")
+
+                plan = create_uninstall_plan(REPOSITORY_ROOT, ws)
+                target = skills_dir / "review"
+                if creator_kind == "file":
+                    target.write_text("new file", encoding="utf-8")
+                elif creator_kind == "dir":
+                    target.mkdir()
+                else:
+                    target.symlink_to(ws / "nonexistent")
+
+                with self.assertRaises(ValueError) as ctx:
+                    apply_uninstall_plan(plan, REPOSITORY_ROOT)
+                self.assertIn("workspace changed before cleaning stale manifest", str(ctx.exception))
+                self.assertEqual(manifest_path.read_text(encoding="utf-8"), before_raw)
+
+    def test_repeated_partial_uninstall_is_noop_for_v1_and_v2(self):
+        from uninstall import create_uninstall_plan
+        from common.skill_files import inspect_target_skill
+        from common.skill_manifest import SkillManifestEntry, create_manifest, VERSION_1, VERSION_2, ManifestSelection
+
+        for version in (VERSION_1, VERSION_2):
+            with tempfile.TemporaryDirectory() as directory:
+                ws = Path(directory)
+                review_dir = ws / ".agents" / "skills" / "review"
+                shutil.copytree(REPOSITORY_ROOT / "skills" / "review", review_dir)
+                snap = inspect_target_skill(review_dir)
+                # Modify after recording manifest
+                (review_dir / "SKILL.md").write_text("local edit", encoding="utf-8")
+
+                manifest_path = ws / CANONICAL_IDENTITY.manifest_relative_path
+                if version == VERSION_2:
+                    manifest = create_manifest(
+                        {"review": SkillManifestEntry(name="review", target="skills/review", entries=snap.entries)},
+                        identity=CANONICAL_IDENTITY,
+                        version=VERSION_2,
+                        selection=ManifestSelection(skills=("review",), rules=()),
+                    )
+                else:
+                    manifest = create_manifest(
+                        {"review": SkillManifestEntry(name="review", target="skills/review", entries=snap.entries)},
+                        identity=CANONICAL_IDENTITY,
+                        version=VERSION_1,
+                    )
+                before_raw = manifest.to_json()
+                manifest_path.write_text(before_raw, encoding="utf-8")
+
+                plan = create_uninstall_plan(REPOSITORY_ROOT, ws)
+                self.assertFalse(plan.has_changes)
+                self.assertEqual(plan.manifest_action, "keep")
+                self.assertTrue(plan.warnings)
+
+                res = subprocess.run(
+                    [sys.executable, str(UNINSTALLER), "--workspace", str(ws), "--yes"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertIn("Warning:", res.stdout)
+                self.assertIn("No safely removable artifacts remain", res.stdout)
+                self.assertNotIn("Already uninstalled", res.stdout)
+                self.assertEqual(manifest_path.read_text(encoding="utf-8"), before_raw)
+
+    def test_uninstall_preserves_preexisting_temp_dir_and_handles_setup_failure(self):
+        from unittest import mock
+        from uninstall import create_uninstall_plan, apply_uninstall_plan
+        import common.executor as executor
+
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Path(directory)
+            subprocess.run(
+                [sys.executable, str(INSTALLER), "--workspace", str(ws), "--yes"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            agents_dir = ws / ".agents"
+            pre_bk = agents_dir / ".uninstall_backup_tmp"
+            pre_bk.mkdir()
+            (pre_bk / "keep.txt").write_text("keep", encoding="utf-8")
+
+            # Setup failure during mkdtemp rolls back cleanly and preserves pre_bk
+            plan = create_uninstall_plan(REPOSITORY_ROOT, ws)
+            with mock.patch.object(executor.tempfile, "mkdtemp", side_effect=OSError("no space")):
+                with self.assertRaises(RuntimeError) as ctx:
+                    apply_uninstall_plan(plan, REPOSITORY_ROOT)
+                self.assertIn("uninstallation failed and was rolled back", str(ctx.exception))
+            self.assertEqual((pre_bk / "keep.txt").read_text(encoding="utf-8"), "keep")
+
+            # Successful uninstall also preserves pre_bk and removes only managed artifacts
+            apply_uninstall_plan(plan, REPOSITORY_ROOT)
+            self.assertEqual((pre_bk / "keep.txt").read_text(encoding="utf-8"), "keep")
+            self.assertFalse((ws / ".agents" / "skills").exists())
+
+    def test_post_commit_cleanup_failure_is_surfaced_without_claiming_rollback(self):
+        from unittest import mock
+        from uninstall import create_uninstall_plan, apply_uninstall_plan
+        import uninstall
+        import common.executor as executor
+
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Path(directory)
+            subprocess.run(
+                [sys.executable, str(INSTALLER), "--workspace", str(ws), "--yes"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            plan = create_uninstall_plan(REPOSITORY_ROOT, ws)
+            orig_rmtree = executor.shutil.rmtree
+
+            def failing_rmtree(path, *args, **kwargs):
+                if Path(path).name.startswith(".uninstall_backup_tmp."):
+                    raise PermissionError("busy backup dir")
+                return orig_rmtree(path, *args, **kwargs)
+
+            with mock.patch.object(executor.shutil, "rmtree", side_effect=failing_rmtree):
+                with self.assertRaises(executor.PostCommitCleanupError) as ctx:
+                    apply_uninstall_plan(plan, REPOSITORY_ROOT)
+            msg = str(ctx.exception)
+            self.assertIn(".uninstall_backup_tmp.", msg)
+            self.assertIn("committed", msg)
+            self.assertNotIn("rolled back", msg)
+            self.assertFalse((ws / ".agents" / "skills").exists())
+
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Path(directory)
+            subprocess.run(
+                [sys.executable, str(INSTALLER), "--workspace", str(ws), "--yes"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            with (
+                mock.patch.object(sys, "argv", ["uninstall.py", "--workspace", str(ws), "--yes"]),
+                mock.patch.object(executor.shutil, "rmtree", side_effect=PermissionError("busy")),
+                self.assertRaises(SystemExit) as exit_ctx,
+            ):
+                uninstall.main()
+            self.assertNotEqual(exit_ctx.exception.code, 0)
+
+    def test_rollback_temp_cleanup_failure_preserves_original_error_and_paths(self):
+        from unittest import mock
+        from uninstall import create_uninstall_plan, apply_uninstall_plan
+        import common.executor as executor
+
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Path(directory)
+            (ws / "AGENTS.md").write_text("# Project rules\n", encoding="utf-8")
+            subprocess.run(
+                [sys.executable, str(INSTALLER), "--workspace", str(ws), "--yes"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            plan = create_uninstall_plan(REPOSITORY_ROOT, ws)
+            orig_rmtree = executor.shutil.rmtree
+
+            def failing_temp_rmtree(path, *args, **kwargs):
+                if Path(path).name.startswith(".uninstall_backup_tmp."):
+                    raise PermissionError("locked backup")
+                return orig_rmtree(path, *args, **kwargs)
+
+            orig_write = executor.write_atomically
+            failed_once = False
+
+            def failing_write_once(path, content):
+                nonlocal failed_once
+                if not failed_once:
+                    failed_once = True
+                    raise IOError("Write failed")
+                return orig_write(path, content)
+
+            with (
+                mock.patch.object(executor, "write_atomically", side_effect=failing_write_once),
+                mock.patch.object(executor.shutil, "rmtree", side_effect=failing_temp_rmtree),
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    apply_uninstall_plan(plan, REPOSITORY_ROOT)
+            msg = str(ctx.exception)
+            self.assertIn("Write failed", msg)
+            self.assertIn(".uninstall_backup_tmp.", msg)
+            self.assertNotIn("was rolled back", msg)
+            self.assertIn("rollback cleanup incomplete", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

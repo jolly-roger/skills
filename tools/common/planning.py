@@ -601,24 +601,29 @@ def create_uninstall_plan(repository_root: Path, workspace: Path) -> UninstallPl
             manifest_action = "remove"
             after_manifest = None
         else:
-            manifest_action = "update"
             if manifest.version == VERSION_2:
                 retained_order = tuple(
                     s for s in (manifest.selection.skills if manifest.selection else ())
                     if s in retained_manifest_skills
                 ) or tuple(sorted(retained_manifest_skills.keys()))
-                after_manifest = create_manifest(
+                candidate_manifest = create_manifest(
                     retained_manifest_skills,
                     identity=manifest_identity,
                     version=VERSION_2,
                     selection=ManifestSelection(skills=retained_order, rules=()),
                 )
             else:
-                after_manifest = create_manifest(
+                candidate_manifest = create_manifest(
                     retained_manifest_skills,
                     identity=manifest_identity,
                     version=VERSION_1,
                 )
+            if serialize_manifest(candidate_manifest) == before_manifest_raw:
+                manifest_action = "keep"
+                after_manifest = None
+            else:
+                manifest_action = "update"
+                after_manifest = candidate_manifest
     else:
         manifest_action = "keep"
         after_manifest = None
