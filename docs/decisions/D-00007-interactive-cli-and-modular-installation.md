@@ -52,7 +52,7 @@ tools/
     └── skill_manifest.py
 ```
 
-- All tooling continues to rely strictly on the Python standard library with no third-party dependencies. Python 3.10 remains the compatibility floor, and verification runs the existing unittest command on Python 3.10 and the newest supported Python version without introducing packaging or new CI infrastructure.
+- All tooling continues to rely strictly on the Python standard library with no third-party dependencies. Verification runs the existing `python3 -m unittest discover tests` command in the project validation environment without introducing packaging or new CI infrastructure; this decision does not establish or require verification against a specific Python minor version.
 - Interactive prompts use `termios`/`tty` raw keypresses and ANSI styling on POSIX interactive terminals, with automatic fallback to numbered `input()` prompts when stdin/stdout is not a TTY or when `termios`/`tty` are unavailable on the host OS. EOF cancels the fallback cleanly; unattended callers use subcommands with `--yes` rather than depending on prompts.
 - Enforce a strict one-way module dependency direction extending `D-00001`:
   - `tools/cli.py` -> `tools/commands/`
@@ -105,7 +105,9 @@ The implementation must also remain within the selected solution boundary:
 
 - Do not introduce third-party dependencies, a package manager, a second runtime, a full-screen TUI framework, saved profiles, configurable catalog defaults, or additional installation modes.
 - Do not add new public selection flags solely to resolve omission semantics; define the existing `--skills`, `--rules`, and `--all` contracts precisely instead.
-- Do not add a durable transaction journal or claim crash-level atomicity. Preserve the existing staged apply, precondition revalidation, rollback on handled failures, and cleanup model.
+- Do not add a durable transaction journal or claim crash-level atomicity. Preserve the existing staged apply, precondition revalidation, and rollback-on-handled-failure model: all post-validation mutations participate in the guarded operation, temporary working paths are unique to and owned by that operation within the validated workspace boundary, and cleanup does not reuse or remove pre-existing workspace content. A failure to remove an operation-owned temporary artifact must be surfaced distinctly and must not be reported as clean success. After commit, it must not imply rollback; during rollback, the original operation failure remains primary and any remaining owned temporary paths are reported as incomplete rollback cleanup rather than claiming complete rollback.
+- The temporary-artifact cleanup hardening above is deliberately narrow. It authorizes detecting and reporting failures while removing operation-owned temporary paths; it does not authorize redesigning the inherited rollback sequence, adding a general rollback-step failure accumulator, retry or recovery orchestration, a new transaction abstraction, or broader atomicity guarantees. Failures in other rollback restoration operations remain governed by the pre-existing rollback model and are outside this decision.
+- Verification must preserve the same boundary. Filesystem-state and rollback matrices belong in the core installer/executor tests only; CLI tests must cover distinct command routing, output, or exit behavior and must not call the executor directly to repeat a core rollback scenario.
 - Do not change the chosen numbered `input()` fallback into a different non-TTY interaction model. It must cancel cleanly on EOF and remain suitable for explicitly interactive fallback use.
 - Do not add migration or conflict-resolution UI, cross-version merge behavior, or an alternate resolver for old installations. Uninstallation is the only supported old-version migration path; a partial uninstall remains blocked from `install` and `update`, and the user must rerun uninstall after the preserved artifacts no longer conflict.
 - Future capabilities named as architectural examples are not authorized by this decision and require their own decision or plan before implementation.
@@ -160,7 +162,7 @@ Combining skills and rules into one list reduces one prompt step but blurs the o
 - Users can clearly distinguish skill installations from `AGENTS.md`-only standalone rules.
 - Dependency resolution prevents broken partial installations of layered skills (`typescript` without `javascript` or `pragmatic-functional-programming`).
 - Zero-dependency Python standard library portability is preserved.
-- Command modules under `tools/commands/` provide a clean extension point for future features (`status`, `update`, `diff`, profiles, multi-workspace sync) without growing a monolithic script.
+- Command modules under `tools/commands/` keep the current `status` and `update` commands out of the dispatcher and provide a clean extension point for separately approved future features such as `diff`, profiles, and multi-workspace synchronization without growing a monolithic script.
 - Recorded selections in manifest v2 make repeated updates fast and deterministic.
 
 ### Negative

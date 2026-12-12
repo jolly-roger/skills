@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 import difflib
 from pathlib import Path
+from typing import Iterable
 
+from common.catalog import Catalog
 from common.identity import (
     CANONICAL_IDENTITY,
     LEGACY_IDENTITY,
@@ -93,6 +95,44 @@ def managed_block(repository_root: Path, identity: InstallationIdentity = CANONI
     """Return the managed block with content from repository_root / AGENTS.md."""
     source = (repository_root / "AGENTS.md").read_text(encoding="utf-8").strip()
     return f"{identity.begin_marker}\n{source}\n{identity.end_marker}\n"
+
+
+def compose_agents_markdown(
+    selected_skills: Iterable[str],
+    selected_rules: Iterable[str],
+    catalog: Catalog,
+    repository_root: Path,
+) -> str:
+    """Compose AGENTS.md rules markdown from selected skill and standalone rule fragments."""
+    skill_set = set(selected_skills)
+    rule_set = set(selected_rules)
+
+    sections: list[str] = []
+    for skill in catalog.skills:
+        if skill.id in skill_set and skill.rule_file is not None:
+            fragment_path = repository_root / skill.rule_file
+            sections.append(fragment_path.read_text(encoding="utf-8").strip())
+
+    for rule in catalog.standalone_rules:
+        if rule.id in rule_set:
+            fragment_path = repository_root / rule.rule_file
+            sections.append(fragment_path.read_text(encoding="utf-8").strip())
+
+    if not sections:
+        return ""
+
+    return "# Development Rules\n\n" + "\n\n".join(sections) + "\n"
+
+
+def managed_block_from_content(
+    content: str,
+    identity: InstallationIdentity = CANONICAL_IDENTITY,
+) -> str:
+    """Wrap composed markdown content in managed block markers, or return '' if empty."""
+    stripped = content.strip()
+    if not stripped:
+        return ""
+    return f"{identity.begin_marker}\n{stripped}\n{identity.end_marker}\n"
 
 
 def updated_content(

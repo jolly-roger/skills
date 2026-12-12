@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Implemented
 
 ## Date
 
@@ -19,6 +19,7 @@ Implement [D-00007](../decisions/D-00007-interactive-cli-and-modular-installatio
 - Implement pure catalog loading, validation, dependency-graph resolution, and modular `AGENTS.md` assembly in `tools/common/`.
 - Extend `.agents/jolly-roger-skills-manifest.json` to `version: 2` with recorded `selection` (`skills`, `rules`); detect older (`version: 1` / legacy `agent-toolkit`) installations during `install` and `update` and direct the user to run `uninstall` first, while keeping `uninstall` able to safely remove every proven, unmodified artifact from `version: 1` and legacy installations.
 - Refactor install/uninstall planning and staged apply/rollback execution into reusable `tools/common/planning.py` and `tools/common/executor.py` modules.
+- Preserve preview/apply consistency during uninstall by revalidating planned target absence before cleaning stale manifest entries, and keep repeated partial uninstall attempts mutation-free when no safely removable artifact or manifest byte would change.
 - Build zero-dependency stdlib terminal UI primitives in `tools/tui/` (raw-mode arrow/checkbox menus, ANSI diff/summary preview, and non-TTY `input()` fallback).
 - Add `tools/cli.py` and modular command handlers in `tools/commands/` (`install`, `update`, `status`, `uninstall`).
 - Clearly separate **Skills** (copied to `.agents/skills/` + linked activation rules) from **Standalone Rules** (`AGENTS.md`-only) in the interactive flow.
@@ -251,6 +252,8 @@ Extend planning in `tools/common/planning.py` to take an explicit `Selection(ski
   - For a `version: 1` manifest (canonical or legacy): retain a `version: 1` manifest with the same identity and filename containing only the preserved managed skills.
   - Remove the manifest only when no managed skill ownership records remain.
   - A partial uninstall leaves the workspace installed at its existing version. `install` and `update` remain blocked by the old-version guard when that retained manifest is `version: 1` or legacy. The tooling reports the preserved paths but provides no conflict-resolution or migration workflow; after the preserved artifacts no longer conflict, the user reruns uninstall as the sole supported resolver.
+  - Treat a manifest entry whose target is absent at preview time as a stale-entry cleanup only while that exact target remains absent at apply time. If a file, directory, or symlink appears there after preview, abort before changing the manifest so the new target is not left untracked.
+  - Determine partial-uninstall manifest updates from the serialized before/after bytes. If modified managed copies must be preserved but no skill, managed block, or manifest byte can safely change, perform no write and report that no safely removable artifacts remain while still identifying the preserved modified paths; do not claim that the workspace is already or completely uninstalled.
 - **Catalog-independent uninstall and old-version status**: uninstall planning reads only validated workspace markers, the observed v1/v2 manifest, recorded inventories, target snapshots, and legacy-link ownership facts. It must not load or validate `rules/catalog.json`, modular fragments, or current source skills. Status uses the same catalog-independent classification to report an old installation and the uninstall-first requirement; richer current-v2 update comparisons may load the catalog only after the workspace has been classified as compatible v2.
 - **Managed `AGENTS.md` block**:
   - Self-install (`workspace == repository_root`) always leaves root `AGENTS.md` untouched and records `selection.rules` as `[]` (including under `--all` or default full-catalog install).
@@ -261,9 +264,12 @@ Extend planning in `tools/common/planning.py` to take an explicit `Selection(ski
   - If any deselected skill is locally modified, abort before mutation so no partial state is written.
 - **Precondition revalidation before apply (`executor.py`)**:
   - Revalidate workspace boundaries, `AGENTS.md`, manifest bytes, source skill snapshots, and target skill snapshots (as in `P-00003`).
+  - For every planned stale-manifest cleanup, revalidate that the recorded target path is still absent and is not a symlink immediately before apply. Abort with the existing workspace-changed guidance if it appeared after preview.
   - Always revalidate the exact `rules/catalog.json` bytes used for planning, including during self-installation, because catalog dependencies and ordering affect the skill plan.
   - When `not self_install`, also revalidate the selected `rules/**/*.md` fragments by re-composing the managed `AGENTS.md` block and asserting byte equality with `plan.after_agents`, aborting if any selected fragment changed after preview. Self-installation skips only fragment recomposition because root `AGENTS.md` is untouched.
   - Create `.agents/skills/` only when at least one skill copy is being created or updated.
+- **Guarded apply and rollback boundary**: include setup and temporary-directory creation in the handled operation, restore the pre-operation workspace state on handled failure, and clean up only unique, workspace-confined temporary paths created and owned by that operation. Never reuse, traverse, or remove pre-existing workspace content as temporary storage. If owned temporary cleanup fails after commit, surface a distinct cleanup failure with its path and do not report clean success or claim rollback. If it fails while handling an earlier operation error, preserve that original error, report every remaining owned temporary path observed by the cleanup, and describe rollback cleanup as incomplete rather than claiming complete rollback.
+  - Keep this hardening limited to operation-owned temporary-path cleanup. Do not replace or generalize the inherited rollback sequence, collect failures from every restoration step, add retries or recovery commands, introduce a transaction framework, or expand the crash/atomicity contract. Such changes require a separate decision and plan.
 
 ### Tooling architecture
 
@@ -335,7 +341,7 @@ Action routing does not add new screens or a conflict resolver:
 - Old-version detection stops `Install / Configure` and `Update Installed` at Step 1 with the uninstall-first instruction; it does not enter a migration or resolution flow.
 - Self-install status does not report `0 rules installed`; it reports that repository-root `AGENTS.md` is authoritative and its rules are not manifest-managed.
 
-Keyboard controls in TTY mode: `↑`/`↓` (or `j`/`k`) move, `Space` toggles checkbox, `a` toggles all in group/list, `Enter` confirms step, `Esc`/`q` cancels.
+Keyboard controls in TTY mode: `↑`/`↓` (or `j`/`k`) move, `Space` toggles checkbox, `a` toggles all in group/list, `Enter` confirms step, `Esc`/`q` cancels. EOF on raw stdin (for example, a closed PTY) must also cancel cleanly rather than spinning in the prompt loop.
 Non-TTY / non-POSIX fallback: numbered prompt menus and comma-separated index toggles via `input()`, respecting `NO_COLOR` when ANSI colors are disabled.
 EOF in fallback mode cancels cleanly without applying changes. Unattended callers must use a subcommand with explicit non-interactive options and `--yes`; the fallback is not an automation protocol.
 
@@ -366,11 +372,11 @@ EOF in fallback mode cancels cleanly without applying changes. Unattended caller
 2. Implement `tools/common/catalog.py` (catalog loading, validation, dependency resolution, dependent lookup) and add unit tests, including a root `AGENTS.md` parity test.
 3. Extend `tools/common/agents_file.py` with `compose_agents_markdown` while preserving all existing marker and whitespace behavior.
 4. Extend `tools/common/skill_manifest.py` with explicit schema-specific parsing: support manifest `version: 2` (`selection` + `skills`) while retaining catalog-independent `version: 1` (canonical and legacy) read support for `uninstall`, `status`, and old-version detection without synthesizing v2 state.
-5. Extract and unify pure planning (`tools/common/planning.py`) and staged transactional execution (`tools/common/executor.py`) from `tools/install.py` and `tools/uninstall.py`, adding support for selective installation, `remove_deselected`, and read-only workspace `status` inspection. Preserve rollback on handled failures without adding a durable journal or claiming crash-level atomicity. Keep uninstall planning and old-version status classification independent of catalog, fragments, and source-skill loading.
+5. Extract and unify pure planning (`tools/common/planning.py`) and staged transactional execution (`tools/common/executor.py`) from `tools/install.py` and `tools/uninstall.py`, adding support for selective installation, `remove_deselected`, and read-only workspace `status` inspection. Preserve rollback on handled failures without adding a durable journal or claiming crash-level atomicity: keep setup inside the guarded operation and use only unique, operation-owned temporary paths confined to the validated workspace. Surface post-commit cleanup failures separately without reporting clean success or claiming rollback; when operation-owned temporary-path cleanup itself fails during rollback, preserve the original operation error and report remaining owned temporary paths as incomplete cleanup. Do not generalize this into new rollback orchestration or recovery behavior. Keep uninstall planning and old-version status classification independent of catalog, fragments, and source-skill loading. Revalidate continued target absence for stale-manifest cleanup, and derive uninstall manifest actions from serialized byte changes so a retained-only partial uninstall is an explicit warning-only no-op rather than an identical rewrite.
 6. Implement stdlib terminal UI primitives in `tools/tui/` (`terminal.py`, `prompts.py`, `preview.py`) with raw-mode keypress handling, live dependency hook support for checkboxes, `NO_COLOR` handling, and non-TTY fallback.
 7. Implement command modules in `tools/commands/` (`install.py`, `update.py`, `status.py`, `uninstall.py`) and the unified `tools/cli.py` entry point.
 8. Update `tools/install.py` and `tools/uninstall.py` to delegate to the shared core while preserving their CLI shape and simple preview/confirmation behavior, subject to the explicit uninstall-first old-version boundary.
-9. Add unit, TUI-fallback, and end-to-end tests covering all scenarios in the test plan.
+9. Add unit, TUI-fallback, and end-to-end tests covering all scenarios in the test plan, including stale-target preview/apply races, repeated no-op partial uninstalls for both manifest versions, handled failures during apply setup and execution, and temporary cleanup failures after commit and during rollback. Keep each state-transition and rollback matrix in one core installer/executor test location. If a CLI test currently calls `apply_install_plan` or `apply_uninstall_plan` directly to repeat such a matrix, move any unique assertions into the corresponding core test and remove the duplicate CLI test. CLI-wrapper cleanup coverage invokes the command boundary and only needs to prove a nonzero result; do not duplicate the core filesystem-state or diagnostic matrix there.
 10. Update `README.md` concisely to document `tools/cli.py`, selective skill/rule installation, and `status`/`update` usage.
 11. Run the full test suite (`python3 -m unittest discover tests`) and manually test interactive TTY and non-TTY flows (install, reconfigure, deselect, update, status, uninstall, self-install, rollback).
 12. When all acceptance criteria pass, mark this plan `Implemented` and update `docs/plans/README.md` in the same change.
@@ -414,7 +420,12 @@ EOF in fallback mode cancels cleanly without applying changes. Unattended caller
 - Legacy `tools/install.py` preserves a workspace's recorded `version: 2` selection when invoked without `--skills`, `--rules`, or `--all`, selects the full catalog on fresh workspaces or with `--all`, and rejects `version: 1`/legacy workspaces with the uninstall-first message.
 - `status` accurately reports absent, up-to-date, outdated, old `v1`/legacy (uninstall required), modified, and unmanaged states without mutating the workspace.
 - Rollback restores removed/updated skills, `AGENTS.md`, and manifest on mid-operation failure.
+- Handled failures during setup or execution restore the pre-operation workspace state; pre-existing temporary-name directories, their contents, and symlinks are preserved and never traversed as operation storage, while temporary paths created by the operation are cleaned up.
+- Simulated install and uninstall cleanup failures are surfaced with the remaining operation-owned path, do not produce clean-success output, and are not mislabeled as successful rollback after the intended workspace state was already committed.
+- Simulated operation-owned temporary-path cleanup failure during install and uninstall rollback preserves the original operation error, reports every remaining owned temporary path observed by that cleanup, and does not claim that rollback completed fully. This test does not authorize injecting or aggregating failures across unrelated rollback restoration steps. Core installer/executor tests exclusively own rollback filesystem-state and diagnostic matrices. CLI tests must not call the executor directly to repeat them; command-wrapper tests assert only the distinct nonzero result.
 - Full uninstall removes all exact-match managed artifacts; when a managed copy is modified, it reports a partial uninstall, removes the managed rules, preserves the copy, and retains its minimum ownership manifest in the existing manifest version and identity (`version: 2` stays minimal `version: 2`; `version: 1` canonical/legacy stays `version: 1`).
+- Planning stale-manifest cleanup while a managed target is absent, then creating a file, directory, or symlink at that target before apply, causes uninstall precondition validation to abort without modifying the manifest or the newly appeared target.
+- Repeating a partial uninstall whose only remaining artifacts are preserved modified managed copies produces no identical manifest rewrite for either `version: 1` or `version: 2`; it retains warning output, reports that no safely removable artifacts remain, and does not say the workspace is already or completely uninstalled.
 - The interactive action menu routes Install/Configure through selection and review, Update directly to recorded-selection review, Status directly to a read-only result, and Uninstall directly to removal review, without adding migration or conflict-resolution screens.
 - Self-installation leaves root `AGENTS.md` unchanged, records `selection.rules` as `[]` (including under explicit `--rules`, `--all`, and default full-catalog install), and uses the existing output/preview path to explain the normalization.
 - Self-install status reports root `AGENTS.md` as authoritative and not manifest-managed instead of reporting zero installed rules.
@@ -422,7 +433,7 @@ EOF in fallback mode cancels cleanly without applying changes. Unattended caller
 ### TUI and CLI tests
 
 - Test prompt logic and dependency auto-selection state transitions deterministically without requiring a real TTY.
-- Test non-TTY and missing-`termios` fallback mode for menu selection, grouped checkboxes, confirmation, and cancellation (EOF / `q`).
+- Test non-TTY and missing-`termios` fallback mode for menu selection, grouped checkboxes, confirmation, and cancellation (EOF / `q`), as well as raw-mode EOF handling (`os.read` returning `b""`) cancelling cleanly without spinning.
 - Test `NO_COLOR` disables ANSI escape sequences.
 - Verify `tools/cli.py` subcommands (`install`, `update`, `status`, `uninstall`) with `--workspace`, `--skills`, `--rules`, `--all`, `--dry-run`, and `--yes`.
 - Verify per-axis replacement, omitted-axis preservation/defaulting, explicit empty-axis values, and `--all` mutual exclusion without adding new public selection flags.
@@ -431,7 +442,7 @@ EOF in fallback mode cancels cleanly without applying changes. Unattended caller
 
 - Confirm all existing `tests/test_install.py` (with legacy/v1 in-place migration cases updated for the intentional uninstall-first boundary), `tests/test_uninstall.py`, `tests/test_agents_file.py`, `tests/test_skill_files.py`, and `tests/test_skill_manifest.py` suites pass.
 - Confirm zero third-party dependencies and execution from any working directory by absolute path.
-- Run the existing `python3 -m unittest discover tests` command on Python 3.10 and the newest supported Python version. This is a compatibility check only and does not require new packaging or CI infrastructure.
+- Run the existing `python3 -m unittest discover tests` command in the project validation environment; this plan does not require verification against a specific Python minor version.
 
 ## Risks and mitigations
 
@@ -447,9 +458,15 @@ EOF in fallback mode cancels cleanly without applying changes. Unattended caller
 | The sole old-version resolver is accidentally coupled to v2 catalog data. | Keep uninstall planning and old-version status classification independent of the catalog, fragments, and current source skills, with a fixture proving they work when those sources are unavailable or invalid. |
 | An unproven or foreign symlink is mistaken for a removable old installation. | Apply the existing ownership proof: only provable legacy links trigger uninstall-first; report all other symlinks as preserved ownership conflicts. |
 | A partial old-version uninstall is mistaken for a completed migration. | Retain the old manifest, keep install/update blocked, report the preserved paths, and provide no migration or conflict-resolution workflow beyond safe uninstall. |
+| A target appears after stale-manifest cleanup is previewed, causing its ownership record to be removed while the new target remains. | Record expected absence in the uninstall plan and revalidate that the target is still absent and not a symlink immediately before apply; abort without manifest mutation if workspace state changed. |
+| Repeated partial uninstall rewrites an identical retained manifest or misleadingly reports the workspace as uninstalled. | Compare serialized manifest bytes when deriving uninstall actions; when only modified preserved artifacts remain, perform a warning-only no-op and describe the remaining ownership state accurately. |
 | A removed catalog entry makes an existing manifest unreadable before retirement can be planned. | Parse safe persisted identifiers independently of the current catalog, then reconcile retired skills and obsolete rules in planning. |
 | Selection and ownership inventory disagree. | Require canonical, dependency-closed selections and exact selection/inventory key equality in normal version 2 output; retain only the explicit partial-uninstall exception. |
 | Multi-file staging is mistaken for crash-level atomicity. | Describe and test rollback on handled failures; do not add a transaction journal or claim recovery from process termination or power loss. |
+| Apply setup or rollback cleanup mutates pre-existing workspace content, follows a temporary-path symlink, or leaves partial setup behind. | Keep all post-validation mutations inside the guarded operation, use unique workspace-confined temporary paths owned by that operation, restore the pre-operation state on handled failure, and clean up only those owned paths. |
+| An operation-owned temporary artifact remains after commit but the command reports clean success. | Verify cleanup, surface a distinct post-commit cleanup failure with the remaining path, and avoid claiming either clean success or rollback. |
+| Temporary cleanup fails while an earlier operation error is being rolled back, but the command claims rollback completed. | Preserve the original error, report all remaining owned temporary paths observed by the cleanup as incomplete rollback cleanup, return failure, and keep detailed state coverage in one core test location. |
+| Narrow temporary-cleanup hardening grows into a generalized rollback or recovery redesign. | Limit the change to detecting and reporting removal failures for operation-owned temporary paths. Do not add rollback-step aggregation, retries, recovery commands, transaction abstractions, or broader atomicity guarantees under this plan. |
 | Adding future commands bloats `tools/cli.py`. | Isolate each command under `tools/commands/` behind a thin dispatcher and keep all business logic in `tools/common/`. |
 
 ## Acceptance criteria
@@ -464,10 +481,15 @@ EOF in fallback mode cancels cleanly without applying changes. Unattended caller
 - `install` and `update` reconcile only fresh or compatible canonical `version: 2` workspaces. They detect `version: 1` and legacy `agent-toolkit` installations without mutating them and direct the user to run `uninstall` first; a complete safe uninstall permits a subsequent `version: 2` install, while a partial old-version uninstall remains blocked.
 - Deselecting an unmodified skill removes it safely; deselecting a modified skill aborts without data loss.
 - Uninstall removes every safely removable artifact and explicitly reports a partial uninstall while retaining minimum ownership metadata in the existing manifest version and identity when modified managed copies must be preserved.
+- Uninstall aborts without changing ownership metadata if a target planned as absent for stale-manifest cleanup appears before apply.
+- A repeated partial uninstall with no safely removable changes does not rewrite an identical manifest and accurately reports the preserved modified artifacts without claiming complete uninstallation.
+- On handled failure, apply and rollback restore the pre-operation workspace state and clean up only unique, workspace-confined temporary artifacts owned by the current operation.
+- If operation-owned temporary cleanup fails after commit, install and uninstall surface the remaining path and do not report clean success or claim rollback.
+- If operation-owned temporary-path cleanup fails during rollback, install and uninstall preserve the original operation error, identify the remaining owned temporary paths observed by that cleanup, return failure, and do not claim complete rollback; no generalized rollback-failure aggregation is required.
 - Uninstall and old-version status classification remain operational without a valid current catalog, modular fragments, or source-skill tree.
 - `update`, `status`, `install`, and `uninstall` work both interactively and non-interactively (`--yes`, `--dry-run`), and `update` exits nonzero without traceback (or reports cleanly in interactive mode) with an actionable message on an uninstalled workspace.
 - `tools/install.py` and `tools/uninstall.py` remain supported entry points for `version: 2` install and `version: 1`/legacy/`version: 2` uninstall.
-- The complete `unittest` suite passes with zero third-party dependencies on Python 3.10 and the newest supported Python version using the existing test command.
+- The complete `unittest` suite passes with zero third-party dependencies using the existing test command.
 
 ## Open questions
 
@@ -476,6 +498,9 @@ EOF in fallback mode cancels cleanly without applying changes. Unattended caller
 ## Scope guardrails
 
 - Implement only the catalog, modular rule composition, manifest v2, selective planning/execution, four named commands, chosen TTY/fallback UI, compatibility wrappers, tests, and concise documentation described by this plan.
+- Treat stale-target revalidation and no-op partial-uninstall handling strictly as hardening of the existing safe uninstaller; they do not authorize content merging, forced cleanup, migration assistance, conflict-resolution UI, or a new old-version resolver.
 - Do not add third-party dependencies, configurable defaults, profiles, extra commands, extra public selection flags, migration/conflict-resolution UI, cross-version merging, journaled crash recovery, network/Git inspection, packaging changes, or unrelated refactoring.
+- Treat operation-owned temporary-path cleanup reporting as the full extent of rollback hardening authorized here. Do not redesign rollback restoration, add exhaustive rollback-failure aggregation, retries, repair tooling, recovery workflows, or new transactional guarantees.
+- Keep rollback state matrices exclusively in core installer/executor tests. Consolidate unique assertions there and remove any direct-executor duplicate from CLI tests rather than expanding either layer's coverage mandate.
 - Treat future extension points as module-boundary justification only, not as authorization to implement future features.
 - Preserve the existing content and historical-document boundaries exactly; if implementation appears to require crossing one, stop and revise the decision/plan before changing that content.

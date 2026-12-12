@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 from typing import Any
 
+from common.catalog import validate_catalog_id
 from common.identity import (
     CANONICAL_IDENTITY,
     LEGACY_IDENTITY,
@@ -13,7 +14,9 @@ from common.identity import (
 )
 
 FORMAT_NAME = CANONICAL_IDENTITY.manifest_format
-CURRENT_VERSION = 1
+VERSION_1 = 1
+VERSION_2 = 2
+CURRENT_VERSION = VERSION_2
 MANIFEST_FILENAME = CANONICAL_IDENTITY.manifest_filename
 MANIFEST_RELATIVE_PATH = CANONICAL_IDENTITY.manifest_relative_path
 
@@ -46,13 +49,26 @@ class SkillManifestEntry:
 
 
 @dataclass(frozen=True)
+class ManifestSelection:
+    skills: tuple[str, ...]
+    rules: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, list[str]]:
+        return {
+            "skills": list(self.skills),
+            "rules": list(self.rules),
+        }
+
+
+@dataclass(frozen=True)
 class SkillManifest:
     format: str
     version: int
     skills: dict[str, SkillManifestEntry]
+    selection: ManifestSelection | None = None
 
     def to_json(self) -> str:
-        data = {
+        data: dict[str, Any] = {
             "format": self.format,
             "version": self.version,
             "skills": {
@@ -60,6 +76,12 @@ class SkillManifest:
                 for name in sorted(self.skills.keys())
             },
         }
+        if self.version == VERSION_2:
+            selection = self.selection or ManifestSelection(
+                skills=tuple(sorted(self.skills.keys())),
+                rules=(),
+            )
+            data["selection"] = selection.to_dict()
         return json.dumps(data, indent=2, sort_keys=True) + "\n"
 
 
@@ -91,14 +113,62 @@ def validate_entry_relative_path(rel_path: str) -> str:
     return normalized
 
 
+def _parse_selection_list(raw_list: object, field_name: str, kind: str) -> tuple[str, ...]:
+    if not isinstance(raw_list, list):
+        raise ValueError(f"manifest selection.{field_name} must be a list")
+    items: list[str] = []
+    seen: set[str] = set()
+    for item in raw_list:
+        if not isinstance(item, str):
+            raise ValueError(f"manifest selection.{field_name} entries must be strings")
+        validate_catalog_id(item, kind=kind)
+        if item in seen:
+            raise ValueError(f"duplicate entry in manifest selection.{field_name}: {item!r}")
+        seen.add(item)
+        items.append(item)
+    return tuple(items)
+
+
 def create_manifest(
     skills: dict[str, SkillManifestEntry],
     identity: InstallationIdentity = CANONICAL_IDENTITY,
+    version: int | None = None,
+    selection: ManifestSelection | None = None,
 ) -> SkillManifest:
+    resolved_version = (
+        (VERSION_1 if identity == LEGACY_IDENTITY else CURRENT_VERSION)
+        if version is None
+        else version
+    )
+    if resolved_version not in (VERSION_1, VERSION_2):
+        raise ValueError(f"unsupported manifest version: {resolved_version!r}")
+
+    sorted_skills = dict(sorted(skills.items()))
+    if resolved_version == VERSION_1:
+        if selection is not None:
+            raise ValueError("version 1 manifest cannot include selection")
+        return SkillManifest(
+            format=identity.manifest_format,
+            version=VERSION_1,
+            skills=sorted_skills,
+            selection=None,
+        )
+
+    if identity != CANONICAL_IDENTITY:
+        raise ValueError("version 2 manifest requires canonical identity")
+
+    resolved_selection = selection or ManifestSelection(
+        skills=tuple(sorted_skills.keys()),
+        rules=(),
+    )
+    if set(resolved_selection.skills) != set(sorted_skills.keys()):
+        raise ValueError("manifest selection.skills must match manifest skills keys")
+
     return SkillManifest(
         format=identity.manifest_format,
-        version=CURRENT_VERSION,
-        skills=dict(sorted(skills.items())),
+        version=VERSION_2,
+        skills=sorted_skills,
+        selection=resolved_selection,
     )
 
 
@@ -125,8 +195,10 @@ def parse_manifest(
             raise ValueError(f"unknown or invalid manifest format: {manifest_format!r}")
 
     version = data.get("version")
-    if version != CURRENT_VERSION:
+    if version not in (VERSION_1, VERSION_2) or isinstance(version, bool):
         raise ValueError(f"unsupported manifest version: {version!r}")
+    if version == VERSION_2 and manifest_format != CANONICAL_IDENTITY.manifest_format:
+        raise ValueError("version 2 manifest requires canonical jolly-roger.skills format")
 
     skills_data = data.get("skills")
     if not isinstance(skills_data, dict):
@@ -203,7 +275,23 @@ def parse_manifest(
             entries=tuple(entries),
         )
 
-    return SkillManifest(format=manifest_format, version=version, skills=skills)
+    selection: ManifestSelection | None = None
+    if version == VERSION_2:
+        selection_data = data.get("selection")
+        if not isinstance(selection_data, dict):
+            raise ValueError("version 2 manifest 'selection' must be a JSON object")
+        selected_skills = _parse_selection_list(selection_data.get("skills"), "skills", "skill")
+        selected_rules = _parse_selection_list(selection_data.get("rules"), "rules", "rule")
+        if set(selected_skills) != set(skills.keys()):
+            raise ValueError("manifest selection.skills must match manifest skills keys")
+        selection = ManifestSelection(skills=selected_skills, rules=selected_rules)
+
+    return SkillManifest(
+        format=manifest_format,
+        version=version,
+        skills=skills,
+        selection=selection,
+    )
 
 
 def serialize_manifest(manifest: SkillManifest) -> str:
@@ -276,4 +364,4 @@ def inspect_workspace_manifests(workspace: Path) -> WorkspaceManifestClassificat
 
 def migrate_manifest_to_canonical(manifest: SkillManifest) -> SkillManifest:
     """Convert a valid legacy manifest to canonical format while preserving ownership records."""
-    return create_manifest(manifest.skills, identity=CANONICAL_IDENTITY)
+    return create_manifest(manifest.skills, identity=CANONICAL_IDENTITY, version=VERSION_1)
