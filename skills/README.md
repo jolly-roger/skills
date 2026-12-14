@@ -25,8 +25,8 @@ Reusable workflows discovered by Codex and Antigravity when installed into a wor
   - [Modules and dependency boundaries](./typescript/references/modules.md)
   - [Tooling, tests, and verification](./typescript/references/tooling.md)
 - [`merge-master`](./merge-master/SKILL.md) — pulls the latest base branch and merges it into the current work branch without resolving conflicts automatically.
-- [`review`](./review/SKILL.md) — performs context-aware code reviews covering changes, surrounding call sites, and touched components.
-- [`review-diff`](./review-diff/SKILL.md) — performs targeted diff reviews against the base branch.
+- [`review`](./review/SKILL.md) — performs context-aware code reviews covering changes, surrounding call sites, and touched components, returning triage info and ready-to-post comments.
+- [`review-diff`](./review-diff/SKILL.md) — performs targeted diff reviews against the base branch, returning triage info and ready-to-post comments.
 
 ## Adding a Skill
 
