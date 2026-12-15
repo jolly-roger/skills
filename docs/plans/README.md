@@ -10,5 +10,6 @@
 | P-00006 | [JavaScript skill integration](./P-00006-javascript-skill-integration.md) | Implemented | 2026-11-17 |
 | P-00007 | [Interactive CLI installer](./P-00007-interactive-cli-installer.md) | Implemented | 2026-12-11 |
 | P-00008 | [Review skill inline comment output](./P-00008-review-skill-inline-comment-output.md) | Implemented | 2026-12-14 |
+| P-00009 | [Review skill output grouping](./P-00009-review-skill-output-grouping.md) | Implemented | 2026-12-15 |
 
 Use [the plan template](./TEMPLATE.md) when creating an implementation plan. When a plan status changes, update both its document and this table in the same change.
