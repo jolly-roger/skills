@@ -76,16 +76,19 @@ Order findings from highest to lowest severity (`Blocker`, `High`, `Medium`, `Lo
 
 ### Per-finding structure
 
-For each finding, output:
+For each finding, output a numbered `###` heading followed by a single bullet list:
 
-1. **Reviewer triage**
-   - **Location**: Actual issue location as `<path>:<line>`, a line range, or a diff hunk. For a diff hunk, identify the old or new side that represents the finding. Use `Repository-wide` when no single file represents the issue. Include a separate **Post at** location when the inline anchor differs. Identify the old side for a deleted line or the new side for an added line when a path and line number could point to either side of the diff.
-   - **Severity**: One level from the severity rubric below (stays in triage).
-   - **Note**: Brief technical explanation of why the issue matters in 1-2 short sentences.
-2. **Ready-to-paste comment**
-   - Use an **Inline comment** when the issue has a suitable anchor in the diff. For an issue outside the diff, anchor the comment to the changed line that caused it when one is available and name the affected code in the body.
-   - Use a **General review comment** when no suitable inline anchor exists. Include enough location context in the body for the reader to find the issue.
-   - Put only the comment body in its own fenced `text` block. Keep the comment label and all triage fields outside the fence.
+1. **Finding heading**: ``### <N>. [<Severity>] `<Location>` ``
+   - `<N>` is the 1-based finding number in sorted order.
+   - `<Severity>` is one level from the severity rubric (stays in the heading/triage, never inside the comment body).
+   - `<Location>` is the actual issue location as `<path>:<line>`, a line range, or a diff hunk. Specify the old or new side for every hunk and whenever a line or range is ambiguous. Use the old side for deleted lines and the new side for added lines. Wrap file locations in backticks and place the side qualifier outside them, as in `` `src/pagination.ts:42` (old side) ``. Use plain `Repository-wide` (no backticks) when no single file represents the issue.
+2. **Finding details (bullet list under the heading)**:
+   - For an inline comment, `- **Post at:** <location>` is the first bullet when the heading's `Location` does not already identify the exact selectable anchor. This includes a different file or line, a whole hunk without a precise target, and a broader range than the intended anchor. Follow the same backtick and old/new side rules. Keep the actual `Location` in the heading.
+   - `- **Note:**` — brief technical explanation of why the issue matters in 1-2 short sentences.
+   - `- **Inline comment:**` or `- **General review comment:**` — followed by a blank line and a 2-space-indented fenced `text` block containing only the ready-to-paste comment body.
+     - Use **Inline comment** only when the reviewed diff provides one exact posting anchor. Include the diff path and either a selectable line or a contiguous range whose selectability is established for the target review. If range selectability cannot be established, use one precise selectable line on the applicable diff side. For an issue outside the diff, use the exact changed line that caused it if selectable and name the affected code in the body.
+     - Use **General review comment** when no exact anchor can be established. Omit `Post at` and include enough location context in the body for the reader to find the issue.
+     - Keep the comment label and all triage fields outside the fence.
 
 ### Severity rubric
 
@@ -97,15 +100,26 @@ For each finding, output:
 
 ### Example output
 
-- **Location** `src/pagination.ts:42`
-- **Severity** Medium
-- **Note** The next-page offset advances by `pageSize + 1`, so every full page drops the next record from the results.
+````markdown
+### 1. [Medium] `src/pagination.ts:40-47` (new side)
 
-**Inline comment**
+- **Post at:** `src/pagination.ts:42` (new side)
+- **Note:** The next-page offset advances by `pageSize + 1`, so every full page drops the next record from the results.
+- **Inline comment:**
 
-```text
-Can we advance by `pageSize` here? The extra 1 skips a record after every full page.
-```
+  ```text
+  Can we advance by `pageSize` here? The extra 1 skips a record after every full page.
+  ```
+
+### 2. [Low] `tests/pagination.test.ts:18-24`
+
+- **Note:** The unchanged pagination test only covers one page, leaving cross-page offsets untested. The diff has no selectable anchor for this coverage gap.
+- **General review comment:**
+
+  ```text
+  Consider adding a multi-page test case in `tests/pagination.test.ts` (around lines 18-24) so the offset calculation across page boundaries is covered.
+  ```
+````
 
 ### Comment writing rules
 
