@@ -55,7 +55,7 @@
       "id": "git-safety",
       "label": "Git Safety",
       "category": "safety",
-      "description": "Local-only git writes unless remote write is confirmed",
+      "description": "Local-only non-destructive git writes; blocks remote pushes and removals; worktree safety",
       "rule_file": "rules/standalone/git-safety.md"
     },
     {
