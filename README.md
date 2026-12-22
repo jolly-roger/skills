@@ -19,6 +19,7 @@ A centralized repository for building and distributing hierarchical coding-agent
   - [Pragmatic Functional Programming Rules](./AGENTS.md#pragmatic-functional-programming-rules)
   - [JavaScript Rules](./AGENTS.md#javascript-rules)
   - [TypeScript Rules](./AGENTS.md#typescript-rules)
+  - [Implementation Planning](./AGENTS.md#implementation-planning)
   - [Git Safety](./AGENTS.md#git-safety)
   - [Jira Safety](./AGENTS.md#jira-safety)
   - [MongoDB Safety](./AGENTS.md#mongodb-safety)
@@ -32,6 +33,7 @@ A centralized repository for building and distributing hierarchical coding-agent
   - [`merge-master`](./skills/merge-master/SKILL.md)
   - [`review`](./skills/review/SKILL.md)
   - [`review-diff`](./skills/review-diff/SKILL.md)
+  - [`implementation-plan`](./skills/implementation-plan/SKILL.md)
 - [`tools/cli.py`](./tools/cli.py) — unified interactive CLI and subcommands (`install`, `update`, `status`, `uninstall`) for selective skill and `AGENTS.md` rule management.
 - [`tools/install.py`](./tools/install.py) — updates the managed section of a workspace’s `AGENTS.md` and copies skills into `.agents/skills/` with manifest-backed tracking while preserving project-specific instructions.
 - [`tools/uninstall.py`](./tools/uninstall.py) — removes managed instructions and exact manifest-verified skill copies from a workspace.

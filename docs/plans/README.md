@@ -12,5 +12,6 @@
 | P-00008 | [Review skill inline comment output](./P-00008-review-skill-inline-comment-output.md) | Implemented | 2026-12-14 |
 | P-00009 | [Review skill output grouping](./P-00009-review-skill-output-grouping.md) | Implemented | 2026-12-15 |
 | P-00010 | [Git worktree safety rules](./P-00010-git-worktree-safety-rules.md) | Implemented | 2026-12-20 |
+| P-00011 | [Implementation plan skill integration](./P-00011-implementation-plan-skill-integration.md) | Implemented | 2026-12-22 |
 
-Use [the plan template](./TEMPLATE.md) when creating an implementation plan. When a plan status changes, update both its document and this table in the same change.
+Use [the implementation plan template](../../skills/implementation-plan/templates/plan.md) when creating an implementation plan. When a plan status changes, update both its document and this table in the same change.

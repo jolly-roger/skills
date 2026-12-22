@@ -48,6 +48,14 @@
       "description": "Pull and merge updated base branch into work branch",
       "requires": [],
       "rule_file": null
+    },
+    {
+      "id": "implementation-plan",
+      "label": "Implementation Plan",
+      "category": "workflow",
+      "description": "Create, refine, and review execution-ready implementation plans",
+      "requires": [],
+      "rule_file": "rules/skills/implementation-plan.md"
     }
   ],
   "standalone_rules": [

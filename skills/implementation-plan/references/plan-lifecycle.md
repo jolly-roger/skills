@@ -1,0 +1,85 @@
+# Plan lifecycle (Create, Refine, Review)
+
+Implementation plans are durable project-context documents shared across
+planning, review, and fresh-session implementation passes. Handle each lifecycle
+mode distinctly.
+
+## 1. Create mode
+
+Triggered by requests such as *"create plan"*, *"file plan"*, *"write plan"*, or
+*"draft plan"* when authoring a new plan from a ticket, proposed solution, or
+design request:
+
+- Complete full requirements, context, and codebase discovery before writing.
+- Produce a complete, self-contained plan following the local template (or
+  `templates/plan.md`).
+- Persist the plan's readiness status (`Execution-ready` vs.
+  `Draft — blocked (do not implement)`) directly inside the document.
+- Update any service plan index file only when required by repository
+  conventions.
+
+## 2. Refine mode
+
+Triggered by requests such as *"refine plan"*, *"update plan"*, or *"revise
+plan"* when updating an existing plan based on review feedback, newly discovered
+codebase evidence, or approved design changes:
+
+- **Preserve valid content:** Keep existing valid requirements, approved
+  decisions, plan identity, metadata, creation date, and related links intact.
+- **Edit surgically:** Update only the affected implementation steps, scope
+  boundaries, assumptions, acceptance criteria, and verification checks.
+- **Reconcile contradictions:** Remove or replace obsolete instructions so the
+  plan never contains conflicting directions.
+- **Update metadata honestly:** Refresh `Updated` only for meaningful content
+  changes, and update `Readiness` / `Plan status` when blockers are resolved or
+  introduced. Do not fabricate dates or silently delete unaffected sections.
+
+## 3. Review mode
+
+Triggered by requests such as *"review plan"*, *"audit plan"*, or *"check plan"*
+when evaluating an existing plan for readiness or correctness:
+
+- **Strictly read-only:** Do not modify the plan file or any repository file.
+- **Classify findings into five severities with explicit action gates:**
+  - **blocker:** The plan cannot be safely or correctly implemented as written
+    (broken contracts, missing core requirements, contradicted codebase facts,
+    scope/concern violations, or manual steps). Must be resolved before
+    implementation.
+  - **high:** A substantive omission or ambiguity likely to cause rework or
+    bugs (for example, an unspecified failure path or unmapped acceptance
+    criterion). Should be resolved before implementation.
+  - **medium:** A moderate gap or inconsistency worth clarifying if
+    straightforward, without blocking safe implementation.
+  - **low:** A minor clarity or maintainability improvement; never triggers a
+    refinement loop on its own.
+  - **nit:** Optional wording or polish; never triggers a refinement loop on
+    its own.
+- **Default vs. opt-in visibility:**
+  - **Default:** Report only **blocker**, **high**, and **medium** findings,
+    omitting **low**, **nit**, and empty headings. If none exist, explicitly
+    state that no material misalignments or implementation-readiness issues
+    remain.
+  - **Opt-in (on explicit request):** When the user asks for `low`, `nit`, or
+    `all severities`, include all five headings (`blocker`, `high`, `medium`,
+    `low`, `nit`) in order, writing `None` under any empty tier without
+    inventing findings.
+- **Ground every finding and cap output waste:** Cite exact plan sections and
+  verified codebase files or symbols. Include a concise proposed fix for
+  **blocker**, **high**, and **medium** findings only; keep **low** and **nit**
+  (when requested) to a single line with no proposed rewrite.
+- **Report only actionable findings:** Do not invent issues to make a review
+  appear thorough.
+
+## Handoffs between agents and human approval
+
+When a plan is handed to a fresh implementing agent or encounters discrepancies
+mid-flight:
+
+- Record key trade-offs, plan-revision reasons, and non-obvious repository
+  quirks in a concise `Decisions and execution notes` section so subsequent
+  agents do not repeat resolved debates or dead ends.
+- When implementation uncovers a material flaw in the plan, report the
+  discrepancy and stop the affected work. Refine the plan after the required
+  change has been approved, then resume implementation against the updated plan.
+  Do not treat discovered inconsistencies as authorization to change approved
+  requirements or architectural decisions.

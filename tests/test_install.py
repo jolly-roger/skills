@@ -59,6 +59,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIn("# Project rules\n\nKeep this rule.", installed)
             self.assertIn(CANONICAL_IDENTITY.begin_marker, installed)
             self.assertIn("## JavaScript Rules", installed)
+            self.assertIn("## Implementation Planning", installed)
             self.assertIn(
                 "load and apply `pragmatic-functional-programming` first, `javascript` second, and `typescript` third",
                 installed,
@@ -71,7 +72,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(manifest.format, CANONICAL_IDENTITY.manifest_format)
 
             for name in (
-                "review", "review-diff", "merge-master",
+                "review", "review-diff", "merge-master", "implementation-plan",
                 "pragmatic-functional-programming", "javascript", "typescript",
             ):
                 skill_dir = Path(directory) / ".agents" / "skills" / name
@@ -193,10 +194,88 @@ class InstallerTests(unittest.TestCase):
             self.assertNotIn("README.md", ts_manifest_paths)
             self.assertNotIn("integrations", ts_manifest_paths)
 
+            # Verify implementation-plan skill details, excluded files, and internal relative links
+            plan_dir = Path(directory) / ".agents" / "skills" / "implementation-plan"
+            expected_plan_refs = {
+                "acceptance-and-verification.md",
+                "discovery-and-evidence.md",
+                "implementation-detail.md",
+                "plan-lifecycle.md",
+                "rollout-and-coordination.md",
+                "scope-and-boundaries.md",
+                "template-and-sections.md",
+            }
+            actual_plan_refs = {p.name for p in (plan_dir / "references").iterdir()}
+            self.assertEqual(actual_plan_refs, expected_plan_refs)
+            for ref_name in expected_plan_refs:
+                ref_path = plan_dir / "references" / ref_name
+                self.assertTrue(ref_path.is_file())
+                self.assertFalse(ref_path.is_symlink())
+            plan_template = plan_dir / "templates" / "plan.md"
+            self.assertTrue(plan_template.is_file())
+            self.assertFalse(plan_template.is_symlink())
+            self.assertFalse((plan_dir / "AGENTS.example.md").exists())
+
+            resolved_plan_dir = plan_dir.resolve()
+            for md_file in plan_dir.rglob("*.md"):
+                content = md_file.read_text(encoding="utf-8")
+                for link in re.findall(r"\[[^\]]+\]\(([^)]+)\)", content):
+                    if link.startswith("#") or link.startswith("http://") or link.startswith("https://"):
+                        continue
+                    rel_target = link.split("#")[0]
+                    if not rel_target:
+                        continue
+                    target_file = (md_file.parent / rel_target).resolve()
+                    self.assertTrue(
+                        target_file.is_file(),
+                        f"Broken relative link '{link}' in {md_file.relative_to(plan_dir)}",
+                    )
+                    self.assertTrue(
+                        target_file.is_relative_to(resolved_plan_dir),
+                        f"Link '{link}' in {md_file.relative_to(plan_dir)} resolves outside installed skill tree: {target_file}",
+                    )
+
+            plan_manifest_paths = {entry.path for entry in manifest.skills["implementation-plan"].entries}
+            self.assertIn("SKILL.md", plan_manifest_paths)
+            self.assertIn("references", plan_manifest_paths)
+            for ref in expected_plan_refs:
+                self.assertIn(f"references/{ref}", plan_manifest_paths)
+            self.assertIn("templates", plan_manifest_paths)
+            self.assertIn("templates/plan.md", plan_manifest_paths)
+            self.assertNotIn("AGENTS.example.md", plan_manifest_paths)
+
             # Test repeatability
             second = subprocess.run(command, capture_output=True, text=True, check=True)
             self.assertEqual(installed, target.read_text(encoding="utf-8"))
             self.assertIn("Already up to date", second.stdout)
+
+    def test_selective_install_omitting_implementation_plan(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            command = [
+                sys.executable,
+                str(INSTALLER),
+                "--workspace",
+                directory,
+                "--skills",
+                "review",
+                "--rules",
+                "git-safety",
+                "--yes",
+            ]
+            subprocess.run(command, capture_output=True, text=True, check=True)
+
+            agents_text = (workspace / "AGENTS.md").read_text(encoding="utf-8")
+            self.assertIn("## Git Safety", agents_text)
+            self.assertNotIn("## Implementation Planning", agents_text)
+
+            self.assertTrue((workspace / ".agents" / "skills" / "review" / "SKILL.md").is_file())
+            self.assertFalse((workspace / ".agents" / "skills" / "implementation-plan").exists())
+
+            manifest_file = workspace / CANONICAL_IDENTITY.manifest_relative_path
+            manifest = parse_manifest(manifest_file.read_text(encoding="utf-8"))
+            self.assertIn("review", manifest.skills)
+            self.assertNotIn("implementation-plan", manifest.skills)
 
     def test_legacy_workspace_requires_uninstall_first(self):
         with tempfile.TemporaryDirectory() as directory:
