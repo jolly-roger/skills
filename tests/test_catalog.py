@@ -33,6 +33,7 @@ class CatalogAndAgentsCompositionTests(unittest.TestCase):
                 "review",
                 "review-diff",
                 "merge-master",
+                "implementation-plan",
             ),
         )
         self.assertEqual(
@@ -85,6 +86,10 @@ class CatalogAndAgentsCompositionTests(unittest.TestCase):
 
         workflow_only = compose_agents_markdown(("review", "merge-master"), (), catalog, REPOSITORY_ROOT)
         self.assertEqual(workflow_only, "")
+
+        implementation_plan_only = compose_agents_markdown(("implementation-plan",), (), catalog, REPOSITORY_ROOT)
+        self.assertTrue(implementation_plan_only.startswith("# Development Rules\n\n## Implementation Planning\n"))
+        self.assertNotIn("## Git Safety", implementation_plan_only)
 
         rules_only = compose_agents_markdown((), ("git-safety", "jsx-rules"), catalog, REPOSITORY_ROOT)
         self.assertTrue(rules_only.startswith("# Development Rules\n\n## Git Safety\n"))

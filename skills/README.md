@@ -27,6 +27,15 @@ Reusable workflows discovered by Codex and Antigravity when installed into a wor
 - [`merge-master`](./merge-master/SKILL.md) — pulls the latest base branch and merges it into the current work branch without resolving conflicts automatically.
 - [`review`](./review/SKILL.md) — performs context-aware code reviews covering changes, surrounding call sites, and touched components, returning triage info and ready-to-post comments.
 - [`review-diff`](./review-diff/SKILL.md) — performs targeted diff reviews against the base branch, returning triage info and ready-to-post comments.
+- [`implementation-plan`](./implementation-plan/SKILL.md) — creates, refines, and reviews execution-ready implementation plans with strict scope boundaries and automated verification. Includes supplemental reference guides and a fallback template:
+  - [Acceptance criteria and verification](./implementation-plan/references/acceptance-and-verification.md)
+  - [Discovery and evidence](./implementation-plan/references/discovery-and-evidence.md)
+  - [Implementation detail and sequencing](./implementation-plan/references/implementation-detail.md)
+  - [Plan lifecycle (Create, Refine, Review)](./implementation-plan/references/plan-lifecycle.md)
+  - [Rollout and cross-service coordination](./implementation-plan/references/rollout-and-coordination.md)
+  - [Scope and boundaries](./implementation-plan/references/scope-and-boundaries.md)
+  - [Template and sections](./implementation-plan/references/template-and-sections.md)
+  - [Fallback plan template](./implementation-plan/templates/plan.md)
 
 ## Adding a Skill
 
