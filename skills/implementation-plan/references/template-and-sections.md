@@ -2,18 +2,67 @@
 
 ## Precedence between local templates and engineering rules
 
-Before using the skill's fallback template (`templates/plan.md`), check the
-workspace for repository-owned planning rules (`AGENTS.md`, `docs/plans/`, or
-repository-local planning templates and authoring guides):
+Determine the **effective schema** before creating, refining, or reviewing a
+plan by checking the workspace for an explicit repository-owned plan template or
+authoring guide (for example, in `AGENTS.md`, `docs/plans/`, or another
+repository-owned documentation path):
 
-- **Repository-specific templates** govern document structure, section names,
-  metadata, naming, terminology, and formatting.
+- **Explicit repository-owned templates and authoring guides** govern document
+  structure, section names, metadata, naming, terminology, formatting, and any
+  explicit omissions they define. For example, a repository-authorized `Status`
+  key is valid under that repository's schema.
+- **Fallback (`templates/plan.md`)** governs all aspects the repository leaves
+  unspecified.
+- **Sibling and legacy plans are never schema sources.** Do not infer a local
+  convention by copying header fields or formatting from older or sibling plan
+  documents.
+- Apply this precedence in every mode (`Create`, `Refine`, and `Review`) and in
+  the completion checklist.
 - **This skill** governs the required planning information and engineering rigor
   (planning-only boundary, solution fidelity, concern boundaries, persisted
   readiness, automated-only verification, simple behavior-focused tests).
 - When a local template organizes required information under different headings,
   populate its corresponding sections rather than introducing duplicate
   headings.
+
+## Header metadata contract
+
+When using the fallback schema (`templates/plan.md`), use the standard header
+block in the exact field order below:
+
+| Field | Allowed values / format | Guidance |
+| --- | --- | --- |
+| `Plan status` | `Planned`, `In progress`, `Blocked`, `In review`, `Done`, `Archived` | Current lifecycle state of the plan. |
+| `Readiness` | `Execution-ready`, `Draft — blocked (do not implement)` | Indicates whether the plan can be acted on. Omit this field when `Plan status` is `Archived`. |
+| `Created` | ISO 8601 calendar date (e.g., `2026-12-28`) | Set once at creation and never overwritten on subsequent updates. |
+| `Updated` | ISO 8601 calendar date (e.g., `2026-12-28`) | Refreshed on meaningful content or status edits. |
+| `Owner` | Full name or `Unassigned` | Person responsible for the plan, or `Unassigned`. |
+| `Primary service` | Backtick-wrapped repository or module name | Omit for single-app repositories or when not applicable. |
+| `Implementation` | `Not started`, `In progress`, `Done`, `Not applicable (no code changes required)` | Records implementation progress. Use only the enum value and put branch names, PR links, or prose in supplementary fields for new or edited metadata. |
+
+### Fallback lifecycle invariants
+
+- `Planned`, `In progress`, `In review`, and `Done` pair with `Execution-ready`.
+- `Blocked` requires `Draft — blocked (do not implement)` and an `Unresolved blockers` section.
+- `Done` requires `Implementation: Done` or `Implementation: Not applicable (no code changes required)`.
+- Under the fallback, an archived plan omits `Readiness` and retains its recorded implementation progress and any unresolved blockers. An archived plan is ineligible for implementation, including when the repository represents archival using its own schema.
+- Other `Plan status` and `Implementation` combinations are left unspecified.
+
+### Optional / supplementary metadata fields
+
+Always place optional or supplementary metadata fields below the standard block
+using canonical key names when needed:
+
+- `Jira` (or `Ticket`)
+- `Index`
+- `Branch`
+- `Base branch`
+- `MR` (or `PR`)
+- `Verification`
+- `Implementation notes`
+- `Initiative`
+- `Note`
+- `Related plans:` (with nested `> - ...` bullets)
 
 ## Fallback title and metadata flexibility
 
@@ -41,7 +90,8 @@ When using `templates/plan.md`:
   - `Tests and verification`
 - **Conditional (include only when genuinely relevant; omit rather than leaving empty):**
   - `Unresolved blockers` (under `Evidence and assumptions`) — required whenever
-    `Readiness` is `Draft — blocked (do not implement)`.
+    `Readiness` is `Draft — blocked (do not implement)`. Retain unresolved
+    blockers for archived plans even when the fallback omits `Readiness`.
   - `Dependencies` — external services, releases, or blocking decisions.
   - `Rollout and operational considerations` — deployment ordering,
     compatibility windows, observability, or rollback.

@@ -1,6 +1,6 @@
 # Plan lifecycle (Create, Refine, Review)
 
-Implementation plans are durable project-context documents shared across
+Implementation plans are durable project context documents shared across
 planning, review, and fresh-session implementation passes. Handle each lifecycle
 mode distinctly.
 
@@ -11,12 +11,19 @@ Triggered by requests such as *"create plan"*, *"file plan"*, *"write plan"*, or
 design request:
 
 - Complete full requirements, context, and codebase discovery before writing.
-- Produce a complete, self-contained plan following the local template (or
-  `templates/plan.md`).
-- Persist the plan's readiness status (`Execution-ready` vs.
-  `Draft — blocked (do not implement)`) directly inside the document.
-- Update any service plan index file only when required by repository
-  conventions.
+- Produce a complete, self-contained plan following the effective schema
+  (explicit repository-owned template or authoring guide where defined, with
+  `templates/plan.md` for unspecified aspects).
+- Validate the full header against the effective schema, including field names,
+  order, allowed values, lifecycle combinations, and dates.
+- Record readiness using the effective schema. Use the repository's status field
+  when it already conveys readiness. Reserve the `Execution-ready` and
+  `Draft — blocked (do not implement)` labels for the fallback readiness field
+  unless the repository itself defines them. If the effective schema explicitly
+  omits a readiness field and provides no equivalent, record whether the plan
+  can proceed in the document body.
+- Update any maintained plan index or README summary in the same change using
+  repository labels when required by repository conventions.
 
 ## 2. Refine mode
 
@@ -30,9 +37,26 @@ codebase evidence, or approved design changes:
   boundaries, assumptions, acceptance criteria, and verification checks.
 - **Reconcile contradictions:** Remove or replace obsolete instructions so the
   plan never contains conflicting directions.
-- **Update metadata honestly:** Refresh `Updated` only for meaningful content
-  changes, and update `Readiness` / `Plan status` when blockers are resolved or
-  introduced. Do not fabricate dates or silently delete unaffected sections.
+- **Update metadata honestly and scope schema checks:** Apply the effective
+  schema only to metadata added or changed by the requested edit, including
+  fields needed for a valid status transition. Preserve untouched metadata.
+  Preserve `Created` and refresh `Updated` on meaningful content or status
+  edits where the effective schema requires it (missing historical creation
+  dates stay unfilled). Use the same readiness convention as in Create. Do not
+  fabricate dates or silently delete unaffected sections.
+- **Handle status changes and blocker-driven transitions:** Reassess status and
+  readiness when blockers are introduced or resolved, even during a content-only
+  edit. Restore readiness only when no blockers remain. For an explicit status
+  request or a blocker-driven transition (including during a content-only edit
+  on a legacy plan, which may also refresh `Updated` where required under the
+  same no-migration rule), update the status field recognized by the effective
+  schema and synchronize the maintained index or summary in the same change
+  when the status changes, using repository labels. Adding a field required by
+  the transition is in scope when it preserves existing metadata and does not
+  create a competing status. If the transition requires legacy migration,
+  report the conflict, explicitly state whether the plan can proceed, and leave
+  both the status and index entry untouched; continue independent requested
+  edits.
 
 ## 3. Review mode
 
@@ -40,6 +64,10 @@ Triggered by requests such as *"review plan"*, *"audit plan"*, or *"check plan"*
 when evaluating an existing plan for readiness or correctness:
 
 - **Strictly read-only:** Do not modify the plan file or any repository file.
+- **Audit header metadata and index alignment:** Audit the entire header against
+  the effective schema and compare it with any maintained index or README
+  summary using repository labels. Report existing drift, including date or
+  lifecycle inconsistencies, without editing files.
 - **Classify findings into five severities with explicit action gates:**
   - **blocker:** The plan cannot be safely or correctly implemented as written
     (broken contracts, missing core requirements, contradicted codebase facts,
