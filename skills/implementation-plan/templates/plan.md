@@ -1,7 +1,7 @@
 # <Concise plan title — optionally prefixed with Ticket ID and/or Service>
 
-> Plan status: Planned <!-- Allowed: `Planned`, `In progress`, `Blocked`, `In review`, `Done`, `Archived` -->
-> Readiness: Execution-ready <!-- Allowed: `Execution-ready`, `Draft — blocked (do not implement)` --> <!-- Omit when `Plan status` is `Archived` -->
+> Status: Planned <!-- Allowed: `Planned`, `In progress`, `Blocked`, `In review`, `Done`, `Archived` -->
+> Readiness: Execution-ready <!-- Allowed: `Execution-ready`, `Draft — blocked (do not implement)` --> <!-- Omit when `Status` is `Archived` -->
 > Created: YYYY-MM-DD
 > Updated: YYYY-MM-DD
 > Owner: <Full Name or Unassigned>
