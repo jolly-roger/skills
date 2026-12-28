@@ -9,7 +9,7 @@ repository-owned documentation path):
 
 - **Explicit repository-owned templates and authoring guides** govern document
   structure, section names, metadata, naming, terminology, formatting, and any
-  explicit omissions they define. For example, a repository-authorized `Status`
+  explicit omissions they define. For example, a repository-authorized `State`
   key is valid under that repository's schema.
 - **Fallback (`templates/plan.md`)** governs all aspects the repository leaves
   unspecified.
@@ -32,8 +32,8 @@ block in the exact field order below:
 
 | Field | Allowed values / format | Guidance |
 | --- | --- | --- |
-| `Plan status` | `Planned`, `In progress`, `Blocked`, `In review`, `Done`, `Archived` | Current lifecycle state of the plan. |
-| `Readiness` | `Execution-ready`, `Draft — blocked (do not implement)` | Indicates whether the plan can be acted on. Omit this field when `Plan status` is `Archived`. |
+| `Status` | `Planned`, `In progress`, `Blocked`, `In review`, `Done`, `Archived` | Current lifecycle state of the plan. |
+| `Readiness` | `Execution-ready`, `Draft — blocked (do not implement)` | Indicates whether the plan can be acted on. Omit this field when `Status` is `Archived`. |
 | `Created` | ISO 8601 calendar date (e.g., `2026-12-28`) | Set once at creation and never overwritten on subsequent updates. |
 | `Updated` | ISO 8601 calendar date (e.g., `2026-12-28`) | Refreshed on meaningful content or status edits. |
 | `Owner` | Full name or `Unassigned` | Person responsible for the plan, or `Unassigned`. |
@@ -46,7 +46,7 @@ block in the exact field order below:
 - `Blocked` requires `Draft — blocked (do not implement)` and an `Unresolved blockers` section.
 - `Done` requires `Implementation: Done` or `Implementation: Not applicable (no code changes required)`.
 - Under the fallback, an archived plan omits `Readiness` and retains its recorded implementation progress and any unresolved blockers. An archived plan is ineligible for implementation, including when the repository represents archival using its own schema.
-- Other `Plan status` and `Implementation` combinations are left unspecified.
+- Other `Status` and `Implementation` combinations are left unspecified.
 
 ### Optional / supplementary metadata fields
 
