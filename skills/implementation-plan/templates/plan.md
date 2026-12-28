@@ -1,12 +1,14 @@
 # <Concise plan title — optionally prefixed with Ticket ID and/or Service>
 
-> Plan status: Planned <!-- Use `Blocked` when unresolved blockers prevent execution -->
-> Readiness: Execution-ready <!-- Use `Draft — blocked (do not implement)` if unresolved blockers remain -->
+> Plan status: Planned <!-- Allowed: `Planned`, `In progress`, `Blocked`, `In review`, `Done`, `Archived` -->
+> Readiness: Execution-ready <!-- Allowed: `Execution-ready`, `Draft — blocked (do not implement)` --> <!-- Omit when `Plan status` is `Archived` -->
 > Created: YYYY-MM-DD
 > Updated: YYYY-MM-DD
 > Owner: <Full Name or Unassigned>
 > Primary service: `<repository-or-module>` <!-- Omit if single-app or not applicable -->
-> Implementation: Not started
+> Implementation: Not started <!-- Allowed: `Not started`, `In progress`, `Done`, `Not applicable (no code changes required)` -->
+
+<!-- Full header metadata contract, lifecycle combinations, date handling, and supplementary fields: [template-and-sections.md](../references/template-and-sections.md#header-metadata-contract). Remove all instructional comments when instantiating a plan. -->
 
 ## Context and goal
 
@@ -25,10 +27,11 @@ is needed, and the concrete outcome required.
 - List non-blocking assumptions and explicit conditions under which
   implementation must stop and escalate rather than improvise.
 
-### Unresolved blockers (include only when Readiness is Draft — blocked)
+### Unresolved blockers (include when Readiness is Draft — blocked; retain unresolved blockers for archived plans)
 
 - List missing or contradictory authoritative requirements and which
-  execution-readiness conditions remain unsatisfied.
+  execution-readiness conditions remain unsatisfied; retain unresolved blockers
+  for archived plans even when `Readiness` is omitted.
 
 ## Scope
 
