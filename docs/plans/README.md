@@ -15,5 +15,6 @@
 | P-00011 | [Implementation plan skill integration](./P-00011-implementation-plan-skill-integration.md) | Implemented | 2026-12-22 |
 | P-00012 | [Implementation plan template and lifecycle enforcement](./P-00012-implementation-plan-template-enforcement.md) | Implemented | 2026-12-28 |
 | P-00013 | [Rename Plan status to Status in implementation-plan template](./P-00013-rename-plan-status-to-status.md) | Implemented | 2026-12-28 |
+| P-00014 | [Require proposed solutions for every finding in implementation-plan review mode](./P-00014-implementation-plan-review-proposed-solutions.md) | Implemented | 2026-12-29 |
 
 Use [the implementation plan template](../../skills/implementation-plan/templates/plan.md) when creating an implementation plan. When a plan status changes, update both its document and this table in the same change.
