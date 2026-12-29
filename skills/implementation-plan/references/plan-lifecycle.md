@@ -91,10 +91,22 @@ when evaluating an existing plan for readiness or correctness:
     `all severities`, include all five headings (`blocker`, `high`, `medium`,
     `low`, `nit`) in order, writing `None` under any empty tier without
     inventing findings.
-- **Ground every finding and cap output waste:** Cite exact plan sections and
-  verified codebase files or symbols. Include a concise proposed fix for
-  **blocker**, **high**, and **medium** findings only; keep **low** and **nit**
-  (when requested) to a single line with no proposed rewrite.
+- **Ground every finding with a required structure:** Every reported finding
+  must include all three elements.
+  - **Location & evidence:** Cite the exact plan section and verified codebase
+    evidence, or identify the effective-schema or index mismatch.
+  - **Concern:** Explain what is wrong, missing, ambiguous, or out of scope
+    and why it matters.
+  - **Proposed solution:** Give a concise, actionable resolution that can be
+    applied in Refine mode. Keep the review read-only.
+    - For a concrete plan or technical gap, name the exact plan section or
+      step to update and the concrete change to make.
+    - For a blocking ambiguity or solution contradiction, recommend an option
+      grounded in existing codebase patterns. Under **Solution fidelity**,
+      state the exact decision or approval needed before refinement. Include
+      brief alternatives when the trade-offs are material.
+    - For opt-in `low` and `nit` findings, keep each entry to one or two lines
+      and include a brief inline proposed adjustment.
 - **Report only actionable findings:** Do not invent issues to make a review
   appear thorough.
 

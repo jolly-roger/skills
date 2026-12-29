@@ -20,7 +20,7 @@ Determine which mode applies before acting (see [references/plan-lifecycle.md](r
 
 - **Create** (*"create plan"*, *"file plan"*, *"write plan"*, *"draft plan"*): Investigate requirements, project context, and codebase, then author a complete, self-contained plan.
 - **Refine** (*"refine plan"*, *"update plan"*, *"revise plan"*): Update an existing plan surgically based on new evidence, review findings, or approved decisions while preserving valid requirements, decisions, metadata, and links.
-- **Review** (*"review plan"*, *"audit plan"*, *"check plan"*): Audit an existing plan strictly read-only for ambiguities, missing requirements, scope or concern violations, and incorrect assumptions without modifying files.
+- **Review** (*"review plan"*, *"audit plan"*, *"check plan"*): Audit an existing plan strictly read-only for ambiguities, missing requirements, scope or concern violations, and incorrect assumptions without modifying files. Include a proposed solution for every reported finding.
 
 ## Workflow
 
@@ -31,7 +31,7 @@ Determine which mode applies before acting (see [references/plan-lifecycle.md](r
 5. **Define strict concern boundaries:** Establish `In scope`, `Out of scope`, architectural ownership, preserved behavior, and stop conditions.
 6. **Author detailed implementation steps:** Sequence steps by technical dependencies, compatibility, and risk. Specify concrete verified and proposed targets, contracts, invariants, and failure behavior.
 7. **Define acceptance and verification:** Write observable acceptance criteria and map each to appropriate automated verification checks (simple, behavior-focused tests plus real repository verification commands).
-8. **Write or update the plan (or report review findings):** Follow repository storage, naming, metadata, and formatting conventions (or fall back to `templates/plan.md`).
+8. **Write or update the plan (or report review findings):** Follow repository storage, naming, metadata, and formatting conventions (or fall back to `templates/plan.md`). In Review mode, include a proposed solution for every reported finding.
 9. **Run the completion checklist:** Audit completeness, factual grounding, scope discipline, persisted readiness, and verification rules before returning the result.
 
 ## Core Rules
@@ -68,7 +68,7 @@ Use [templates/plan.md](templates/plan.md) when the repository does not provide 
 
 ## Completion Checklist
 
-- [ ] Mode respected: planning-only boundary upheld (no source, test, dependency, or config edits); Review mode made zero file edits.
+- [ ] Mode respected: planning-only boundary upheld (no source, test, dependency, or config edits); Review mode made zero file edits. Verify that every reported finding has a grounded proposed solution that follows the [Review mode rules](references/plan-lifecycle.md#3-review-mode).
 - [ ] Local template, authoring guide, terminology, and applicable companion skills were read and applied.
 - [ ] Approved/proposed solution was preserved faithfully (or material contradictions were flagged instead of silently redesigned).
 - [ ] Existing files, symbols, contracts, reusable patterns, and verification commands were verified in the codebase; new files/symbols are explicitly marked as proposed.
