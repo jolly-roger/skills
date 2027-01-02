@@ -17,5 +17,6 @@
 | P-00013 | [Rename Plan status to Status in implementation-plan template](./P-00013-rename-plan-status-to-status.md) | Implemented | 2026-12-28 |
 | P-00014 | [Require proposed solutions for every finding in implementation-plan review mode](./P-00014-implementation-plan-review-proposed-solutions.md) | Implemented | 2026-12-29 |
 | P-00015 | [Add targeted related-plan search and selective linkage to implementation-plan skill](./P-00015-implementation-plan-related-plan-discovery-and-linkage.md) | Implemented | 2027-01-02 |
+| P-00016 | [Tighten implementation-plan Review mode contract with strict opt-in severities, verdicts, routing tags, and separate proposed solutions](./P-00016-implementation-plan-review-contract-and-verdicts.md) | Implemented | 2027-01-02 |
 
 Use [the implementation plan template](../../skills/implementation-plan/templates/plan.md) when creating an implementation plan. When a plan status changes, update both its document and this table in the same change.

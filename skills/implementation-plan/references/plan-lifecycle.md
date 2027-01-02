@@ -97,31 +97,82 @@ when evaluating an existing plan for readiness or correctness:
     refinement loop on its own.
   - **nit:** Optional wording or polish; never triggers a refinement loop on
     its own.
-- **Default vs. opt-in visibility:**
-  - **Default:** Report only **blocker**, **high**, and **medium** findings,
-    omitting **low**, **nit**, and empty headings. If none exist, explicitly
-    state that no material misalignments or implementation-readiness issues
-    remain.
-  - **Opt-in (on explicit request):** When the user asks for `low`, `nit`, or
-    `all severities`, include all five headings (`blocker`, `high`, `medium`,
-    `low`, `nit`) in order, writing `None` under any empty tier without
-    inventing findings.
-- **Ground every finding with a required structure:** Every reported finding
-  must include all three elements.
+- **Strict default vs. opt-in visibility (prompting and output):**
+  - **Default:** Evaluate, request (including when prompting any delegated LLM
+    or subagent), and display only **blocker**, **high**, and **medium**
+    findings. Do not solicit, generate, display, or mention **low** or **nit**
+    findings, and omit empty severity headings.
+  - **Opt-in (only when directly specified):** Include **low** and/or **nit**
+    only for the tier(s) explicitly requested by the user (`low`, `nit`, or
+    both / `all severities`), in severity order (`blocker`, `high`, `medium`,
+    followed by only the requested opt-in tier(s)), writing `None` under any
+    empty included tier without inventing findings.
+  - **Coupled solution requirement for opt-in tiers:** Whenever `low` and/or
+    `nit` concerns are requested (including in any delegated LLM or subagent
+    prompt), explicitly request and display a clearly separated proposed
+    solution for every reported `low` or `nit` finding as well.
+- **Termination gate (mandatory top-level verdict):** Begin every Review mode
+  response with `## Verdict: <VERDICT>` using the following strict precedence:
+  1. `DECISION_REQUIRED` — at least one **blocker** or **high** finding is
+     tagged `[NEEDS_APPROVAL]` (wins even when `[REFINE]` blockers or highs
+     also exist).
+  2. `REFINEMENT_REQUIRED` — at least one **blocker** or **high** finding
+     exists, and none of them are tagged `[NEEDS_APPROVAL]`.
+  3. `READY` — zero **blocker** and zero **high** findings (only `medium`,
+     opt-in `low`/`nit`, or none). When `## Verdict: READY` has zero default
+     findings (`blocker`/`high`/`medium`), print `## Verdict: READY` followed
+     by *"No material misalignments or implementation-readiness issues
+     remain."* (in default mode, omit all empty severity headings; in opt-in
+     mode, follow it with the included severity headings in order, writing
+     `None` under any empty tier).
+- **Ground every finding with a uniform, strictly separated structure:** Every
+  reported finding across all displayed severities (`blocker`, `high`,
+  `medium`, and opt-in `low`/`nit`) must include a unique tier-prefixed ID
+  (`B1`, `B2`, ...; `H1`, `H2`, ...; `M1`, `M2`, ...; and opt-in `L1`, `L2`,
+  ...; `N1`, `N2`, ...), a routing tag (`[REFINE]` or `[NEEDS_APPROVAL]`), and
+  all three parallel sub-bullets in the **initial review response**:
+  - **Routing tag:**
+    - `[REFINE]` — concrete plan or technical gap that can be applied directly
+      in Refine mode.
+    - `[NEEDS_APPROVAL]` — blocking ambiguity or solution contradiction that
+      requires user decision or approval under **Solution fidelity** before
+      refinement. If implementation cannot proceed until the user decides,
+      classify the finding as **blocker** or **high** using the existing
+      severity definitions.
   - **Location & evidence:** Cite the exact plan section and verified codebase
     evidence, or identify the effective-schema or index mismatch.
   - **Concern:** Explain what is wrong, missing, ambiguous, or out of scope
     and why it matters.
-  - **Proposed solution:** Give a concise, actionable resolution that can be
-    applied in Refine mode. Keep the review read-only.
-    - For a concrete plan or technical gap, name the exact plan section or
-      step to update and the concrete change to make.
-    - For a blocking ambiguity or solution contradiction, recommend an option
-      grounded in existing codebase patterns. Under **Solution fidelity**,
-      state the exact decision or approval needed before refinement. Include
-      brief alternatives when the trade-offs are material.
-    - For opt-in `low` and `nit` findings, keep each entry to one or two lines
-      and include a brief inline proposed adjustment.
+  - **Proposed solution:** Mandatory, clearly separated, actionable resolution
+    included in the initial review response—never omitted, never merged into
+    `Concern`, and never deferred to a follow-up prompt (such as *"propose
+    solutions"*). Keep the review read-only.
+    - For `[REFINE]`, name the exact plan section or step to update and the
+      concrete change to make.
+    - For `[NEEDS_APPROVAL]`, recommend an option grounded in existing
+      codebase patterns, state the exact decision or approval needed under
+      **Solution fidelity** before refinement, and include brief alternatives
+      when trade-offs are material.
+    - For opt-in `low` and `nit` findings, keep wording concise while still
+      using the exact same tier ID, routing tag, and separate
+      `- **Proposed solution:**` sub-bullet.
+- **Canonical Review mode output format:**
+
+  ```markdown
+  ## Verdict: DECISION_REQUIRED
+
+  ### blocker
+  - **B1 `[NEEDS_APPROVAL]`**
+    - **Location & evidence:** `Implementation plan -> Step 2` requires removing the public CSV export endpoint, while `Acceptance criteria -> AC 2` requires existing clients to keep exporting CSV. `src/exports.ts:27` still serves that endpoint.
+    - **Concern:** Removing the endpoint breaks the explicit compatibility requirement. Keeping it prevents Step 2 from meeting its stated goal. The plan gives no approved precedence or migration window.
+    - **Proposed solution:** Keep the existing endpoint during the client migration, following the compatibility requirement. Confirm whether Step 2 should defer removal until migration is complete or AC 2 should explicitly permit an immediate breaking change.
+
+  ### medium
+  - **M1 `[REFINE]`**
+    - **Location & evidence:** `Tests and verification` (`package.json` defines `test:unit`, not `test`).
+    - **Concern:** The verification command references a non-existent script.
+    - **Proposed solution:** Replace `npm run test` with `npm run test:unit` in `Tests and verification`.
+  ```
 - **Report only actionable findings:** Do not invent issues to make a review
   appear thorough.
 
