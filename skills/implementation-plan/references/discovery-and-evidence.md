@@ -11,7 +11,31 @@ sources available in the workspace or connected tools:
   already agreed upon.
 - **Project context:** Inspect relevant documentation, architectural decision
   records (`decisions/`), related plans (`plans/`), and coordinating initiatives
-  (`initiatives/`).
+  (`initiatives/`):
+  - **When to search:** Run this targeted search in Create mode and when a
+    refinement meets the search triggers in
+    [Refine mode](plan-lifecycle.md#2-refine-mode).
+  - **Where and how to search:** Include existing `plans/`, `decisions/`, and
+    `initiatives/` directories and any existing repository-defined planning
+    paths. Skip the search if none of those locations exists. Start by
+    inspecting any maintained plan index/README and filenames, then run a
+    targeted text search across those locations using concrete identifiers from
+    the task or codebase (affected file paths, key symbols/endpoints/contracts,
+    service/module names, or ticket/initiative IDs). Avoid broad generic keywords
+    (such as `error`, `config`, or `service`) that produce noisy matches.
+  - **Timing:** Run the search with concrete identifiers already available. If
+    codebase investigation is needed to identify the first usable search terms,
+    run the search once those terms are available and before drafting a new plan
+    or finalizing the refinement.
+  - **How to read matches:** Check the status recorded in each matched plan,
+    recognizing repository-specific and legacy labels such as `State` and
+    `Plan status`. Read high-signal sections (`Context and goal`, `Scope`,
+    `Decisions and execution notes`, `Unresolved blockers`) to uncover prior
+    rationale, constraints, deferred follow-ups, or overlapping in-flight work.
+  - **Historical context only:** Treat prior plans as historical context rather
+    than proof of current implementation: always verify current behavior in the
+    actual codebase, and never infer template or metadata schemas from sibling
+    or legacy plans.
 - **Repository rules and companion skills:** Read `AGENTS.md`, then discover,
   read, and apply any relevant language, framework, architectural, or
   engineering skills that govern the target codebase.

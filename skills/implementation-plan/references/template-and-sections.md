@@ -64,6 +64,23 @@ using canonical key names when needed:
 - `Note`
 - `Related plans:` (with nested `> - ...` bullets)
 
+For selective linkage, populate `Related plans:` using nested
+`> - <path or link> — <brief relationship>` bullets (or the local template's
+equivalent field or section when an explicit repository-owned template defines
+one) whenever discovery finds plans that **materially affect** the current
+plan—such as a shared initiative, contract, dependency, or rollout order; a
+relied-upon architectural decision, constraint, or rationale; or a prerequisite,
+follow-up, overlapping in-flight plan, or superseded plan. Honor an explicit
+omission of related-plan metadata or a related-plan section in the effective
+schema, and use the fallback `Related plans:` field when the repository leaves
+the convention unspecified. Omit incidental search matches that merely mention
+the same file or keyword without materially affecting the plan, and omit
+placeholder links when none apply. When the plan relies on a specific decision
+or constraint from a related plan, cite those relied-upon decisions or
+constraints in `Evidence and assumptions` (or `Dependencies` when they impose an
+ordering or contract dependency), or their effective-schema equivalents,
+including when the schema explicitly omits related-plan metadata.
+
 ## Fallback title and metadata flexibility
 
 When using `templates/plan.md` in repositories without a local template, include
