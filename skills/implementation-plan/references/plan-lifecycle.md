@@ -10,7 +10,11 @@ Triggered by requests such as *"create plan"*, *"file plan"*, *"write plan"*, or
 *"draft plan"* when authoring a new plan from a ticket, proposed solution, or
 design request:
 
-- Complete full requirements, context, and codebase discovery before writing.
+- Complete full requirements, context, and codebase discovery before writing,
+  including a targeted search across existing `plans/`, `decisions/`, and
+  `initiatives/` directories (or repository-defined planning paths when
+  present) for related context and linking materially relevant plans under the
+  effective schema.
 - Produce a complete, self-contained plan following the effective schema
   (explicit repository-owned template or authoring guide where defined, with
   `templates/plan.md` for unspecified aspects).
@@ -33,6 +37,17 @@ codebase evidence, or approved design changes:
 
 - **Preserve valid content:** Keep existing valid requirements, approved
   decisions, plan identity, metadata, creation date, and related links intact.
+- **Re-check related plans on meaningful clarifications:** Re-run the targeted
+  search across existing `plans/`, `decisions/`, `initiatives/`, or
+  repository-defined planning paths whenever a refinement introduces new scope,
+  targets, contracts, dependencies, or significant product or architectural
+  clarifications. Skip minor wording, status-only, and purely local fixes when
+  none of those triggers apply. Under the effective schema, preserve valid
+  existing links, add newly discovered materially relevant plans, and update or
+  remove an existing link only if the refinement makes it obsolete or changes
+  the relationship. Cite specific relied-upon decisions or constraints in
+  `Evidence and assumptions` or `Dependencies` (or their effective-schema
+  equivalents), including when the schema omits related-plan metadata.
 - **Edit surgically:** Update only the affected implementation steps, scope
   boundaries, assumptions, acceptance criteria, and verification checks.
 - **Reconcile contradictions:** Remove or replace obsolete instructions so the
